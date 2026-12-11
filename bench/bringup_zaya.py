@@ -110,16 +110,21 @@ log = open(logp, "wb")
 p = subprocess.Popen([f"{D}/llama-server", "-m", GGUF, "-ngl", "99", "-c", "2048",
                       "--port", "8899", "--no-warmup"],
                      env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-for i in range(40):
+# 等「模型真正加载完」——health 200 只说明进程起来了，权重可能还在搬
+loaded = False
+for i in range(80):
     time.sleep(3)
-    if gpu_used() > 500:
-        break
     try:
-        with urllib.request.urlopen("http://127.0.0.1:8899/health", timeout=2) as h:
-            if h.status == 200 and i > 3:
-                break
+        txt = open(logp, errors="ignore").read()
     except Exception:
-        pass
+        txt = ""
+    if "model loaded" in txt or "llama_model_load: model size" in txt:
+        loaded = True
+        break
+    if p.poll() is not None:
+        break
+print(f"  模型加载完成: {loaded}（等了 {i*3}s）", flush=True)
+time.sleep(5)
 used = gpu_used()
 print(f"  显存占用: {used} MiB", flush=True)
 

@@ -60,9 +60,9 @@ for d in glob.glob("/usr/local/cuda-*"):
         break
 print(f"  系统 CUDA 主版本: {sysmajor}", flush=True)
 
-# 按匹配度排优先级：先同主版本，再其他
-variants = ["13.5", "13.0", "12.8", "12.4"]
-variants.sort(key=lambda v: 0 if v.split(".")[0] == sysmajor else 1)
+# 关键：二进制的 CUDA 版本必须 <= 驱动支持的版本。
+# 13.5 的 PTX 在 13.0 驱动上会报 "unsupported toolchain"，所以优先用低版本。
+variants = ["12.8", "12.4", "13.0", "13.5"]
 tgz = None
 for v in variants:
     name = f"llama-{TAG}-bin-ubuntu-cuda-{v}-x64.tar.gz"
@@ -74,8 +74,11 @@ for v in variants:
         break
 if not tgz:
     sys.exit("二进制下载失败")
+import shutil
 subprocess.run(["tar", "xzf", tgz, "-C", W], check=True)
 D = f"{W}/llama-{TAG}"
+# 若目录里同时存在多个版本的 .so，清掉重解压，避免混用
+print("  包内 CUDA 后端:", [f for f in os.listdir(D) if "cuda" in f.lower() and f.endswith(".so")], flush=True)
 
 # ── 2) 模型 ────────────────────────────────────────────────────
 print("\n[2] 模型 Q4_K_M", flush=True)

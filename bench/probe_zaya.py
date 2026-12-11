@@ -91,7 +91,8 @@ print("\n[3] 跑起来（n=128，看架构是否支持）", flush=True)
 t0 = time.time()
 r = subprocess.run(
     [cli, "-m", GGUF, "-ngl", "99", "-c", "4096", "--temp", "0.6", "--top-p", "0.95",
-     "-p", "Write a Python function that checks whether a number is prime.", "-n", "128", "-no-cnv"],
+     "-p", "Write a Python function that checks whether a number is prime.", "-n", "128",
+     "--no-conversation"],
     env=env, capture_output=True, text=True, timeout=1800)
 el = time.time() - t0
 print("  rc =", r.returncode, f"| {el:.0f}s", flush=True)

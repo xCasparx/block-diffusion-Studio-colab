@@ -91,8 +91,21 @@ print("  系统 CUDA 目录:", syscuda[:3] or "无", flush=True)
 cuda_so = [f for f in os.listdir(D) if "cuda" in f.lower() and f.endswith(".so")]
 print("  包内 CUDA 后端:", cuda_so or "❌ 无", flush=True)
 
+# 关键：libggml-cuda.so 需要 libcuda.so.1（NVIDIA 驱动库，不在 CUDA 工具链里）。
+# Colab 上它可能在 /usr/lib64-nvidia 或 julia artifact 目录下 —— 全找出来加上。
+drv = []
+for pat in ("/usr/lib64-nvidia/libcuda.so.1",
+            "/root/.julia/artifacts/*/lib/libcuda.so.1",
+            "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+            "/usr/local/cuda*/compat/libcuda.so.1"):
+    drv += [os.path.dirname(p) for p in glob.glob(pat)]
+drv = list(dict.fromkeys(drv))
+print("  驱动库目录:", drv or "❌ 没找到 libcuda.so.1", flush=True)
+
 env = dict(os.environ)
-env["LD_LIBRARY_PATH"] = ":".join([D] + syscuda)
+env["LD_LIBRARY_PATH"] = ":".join([D] + drv + syscuda + ["/usr/lib64-nvidia"])
+# 这个构建用动态后端加载，必须显式告诉它 CUDA 后端在哪
+env["GGML_BACKEND_PATH"] = f"{D}/libggml-cuda.so"
 
 def gpu_used():
     r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],

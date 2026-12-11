@@ -1,0 +1,378 @@
+// zaya-bd —— ZAYA1.5-8B-Diffusion 的投机解码驱动
+//
+// ZAYA 不是块扩散，是「自投机」：
+//   同一套权重草拟一块 token（一步 masked diffusion），再用因果注意力验证。
+//   输出分布与 AR 完全一致（无损）。
+//
+// 官方有两种模式（模型卡的 --speculative-config）：
+//   single_forward  8 个因果验证位 + 16 个 mask 位，同一次前向，7 草稿
+//                   —— 需要「前缀因果 + 块内双向」的混合 mask，
+//                      llama.cpp 只有全开/全关两档，需要补丁
+//   double_forward  每次验证后单独跑一次 mask 位，15 草稿
+//                   —— 用 llama_set_causal_attn 逐次切换即可，不用补丁
+//
+// 本文件实现 double_forward 和 ar 两种；single 需要 patched llama.cpp。
+//
+// 为什么能不用 draft head：
+//   官方训练说明「next-token prediction plus a cross-entropy loss on fully
+//   masked blocks, attention causal over the prefix and bidirectional within
+//   the block」—— 基础权重本身就会用 mask 位预测，LM head 可直接当草稿头。
+//   draft head（0.67B, dspark_markov rank 256）只是把接受率提高，不在 GGUF 里。
+//
+// 用法：
+//   zaya-bd -m model.gguf -p "..." --mode double -n 256 --stream
+//   zaya-bd -m model.gguf -p "..." --mode ar -n 256
+
+#include "llama.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+// ── 配置 ──────────────────────────────────────────────────────────────
+static const int   MASK_ID      = 4;    // config.json single_forward.mask_token_id
+static const int   BLOCK        = 16;   // config.json single_forward.block_size
+static const int   DRAFTS       = 15;   // double_forward: 15 草稿
+static const int   VERIFY       = 8;    // 验证窗口
+
+static std::string g_model, g_prompt;
+static int   g_mode      = 0;      // 0=double 1=ar 2=single
+static int   g_n         = 256;
+static int   g_ctx       = 4096;
+static int   g_ngl       = 99;
+static int   g_stream    = 0;
+static float g_temp      = 0.6f;
+static float g_topp      = 0.95f;
+static int   g_verbose   = 1;
+
+// ── 计时 ──────────────────────────────────────────────────────────────
+static double g_verify_ms = 0, g_draft_ms = 0, g_prefill_ms = 0, g_snap_ms = 0;
+static long   g_n_draft = 0, g_n_accept = 0, g_n_pass = 0;
+
+struct Engine {
+    llama_model    * model = nullptr;
+    llama_context  * ctx   = nullptr;
+    llama_batch      batch{};
+    llama_memory_t   mem   = nullptr;
+    int              n_vocab = 0;
+    std::vector<llama_token> seq;      // 已提交
+    // 快照
+    std::vector<uint8_t> snap;
+    size_t               snap_size = 0;
+};
+
+static double now_ms() {
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+
+// 取第 i 个输出位置的 logits 里概率最高的 token
+static llama_token argmax_at(Engine & E, int i) {
+    const float * lg = llama_get_logits_ith(E.ctx, i);
+    if (!lg) return 0;
+    int best = 0;
+    float bv = lg[0];
+    for (int v = 1; v < E.n_vocab; ++v) {
+        if (lg[v] > bv) { bv = lg[v]; best = v; }
+    }
+    return (llama_token) best;
+}
+
+// 用 top-p / 温度采一个 token（v1 只在草稿首位用，其余贪心）
+static llama_token sample_at(Engine & E, int i, float temp, float topp) {
+    const float * lg = llama_get_logits_ith(E.ctx, i);
+    if (!lg) return 0;
+    if (temp <= 0.0f) return argmax_at(E, i);
+
+    std::vector<std::pair<float, int>> v;
+    v.reserve(E.n_vocab);
+    float mx = lg[0];
+    for (int k = 1; k < E.n_vocab; ++k) if (lg[k] > mx) mx = lg[k];
+    double sum = 0;
+    for (int k = 0; k < E.n_vocab; ++k) {
+        float p = std::exp((lg[k] - mx) / temp);
+        v.push_back({p, k});
+        sum += p;
+    }
+    std::sort(v.begin(), v.end(), [](auto & a, auto & b) { return a.first > b.first; });
+    double cum = 0, lim = topp * sum;
+    for (auto & e : v) {
+        cum += e.first;
+        if (cum >= lim) {
+            // 在截断集合内按权重采
+            double r = (double) rand() / RAND_MAX * cum;
+            double c = 0;
+            for (auto & e2 : v) {
+                c += e2.first;
+                if (c >= r) return (llama_token) e2.second;
+            }
+            return (llama_token) e.first;
+        }
+    }
+    return (llama_token) v[0].second;
+}
+
+// 提交一个 batch：tokens 从 pos 开始，seq_id 都是 0
+// want_logits[i] 为 true 的位置会算 logits
+static bool decode_range(Engine & E, const std::vector<llama_token> & toks,
+                         llama_pos pos0, bool causal,
+                         const std::vector<char> & want_logits) {
+    if (toks.empty()) return true;
+    llama_set_causal_attn(E.ctx, causal);
+
+    E.batch.n_tokens = (int) toks.size();
+    for (int i = 0; i < (int) toks.size(); ++i) {
+        E.batch.token[i]     = toks[i];
+        E.batch.pos[i]       = pos0 + i;
+        E.batch.n_seq_id[i]  = 1;
+        E.batch.seq_id[i][0] = 0;
+        E.batch.logits[i]    = (want_logits.empty() || want_logits[i]) ? 1 : 0;
+    }
+    int rc = llama_decode(E.ctx, E.batch);
+    return rc == 0;
+}
+
+static void snapshot(Engine & E) {
+    double t = now_ms();
+    if (E.snap_size == 0) E.snap_size = llama_state_seq_get_size(E.ctx, 0);
+    E.snap.resize(E.snap_size);
+    llama_state_seq_get_data(E.ctx, E.snap.data(), E.snap.size(), 0);
+    g_snap_ms += now_ms() - t;
+}
+
+static void restore(Engine & E) {
+    double t = now_ms();
+    llama_state_seq_set_data(E.ctx, E.snap.data(), E.snap.size(), 0);
+    g_snap_ms += now_ms() - t;
+}
+
+static bool load(Engine & E) {
+    auto mp = llama_model_default_params();
+    mp.n_gpu_layers = g_ngl;
+    E.model = llama_model_load_from_file(g_model.c_str(), mp);
+    if (!E.model) { fprintf(stderr, "[zaya] 模型加载失败\n"); return false; }
+
+    auto cp = llama_context_default_params();
+    cp.n_ctx   = g_ctx;
+    cp.n_batch = std::max(g_ctx, BLOCK + VERIFY);
+    cp.n_ubatch= cp.n_batch;
+    cp.n_seq_max = 1;
+    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    E.ctx = llama_init_from_model(E.model, cp);
+    if (!E.ctx) { fprintf(stderr, "[zaya] ctx 创建失败\n"); return false; }
+
+    E.mem     = llama_get_memory(E.ctx);
+    E.n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(E.model));
+    E.batch   = llama_batch_init(std::max(g_ctx, BLOCK + VERIFY), 0, 1);
+
+    // 快照大小（决定回滚成本）
+    E.snap_size = llama_state_seq_get_size(E.ctx, 0);
+    if (g_verbose) fprintf(stderr, "[zaya] 快照大小 %.2f MB\n", E.snap_size / 1048576.0);
+    return true;
+}
+
+// ── AR 基线 ───────────────────────────────────────────────────────────
+static std::string run_ar(Engine & E) {
+    std::string out;
+    std::vector<llama_token> toks(g_ctx);
+    int np = llama_tokenize(llama_model_get_vocab(E.model), g_prompt.c_str(),
+                            (int) g_prompt.size(), toks.data(), (int) toks.size(),
+                            true, true);
+    if (np < 0) { fprintf(stderr, "[zaya] tokenize 失败\n"); return out; }
+    toks.resize(np);
+
+    double t0 = now_ms();
+    std::vector<char> wl(toks.size(), 0);
+    wl.back() = 1;
+    decode_range(E, toks, 0, true, wl);
+    g_prefill_ms = now_ms() - t0;
+
+    E.seq = toks;
+    llama_pos p = (llama_pos) toks.size();
+
+    for (int i = 0; i < g_n; ++i) {
+        llama_token nt = sample_at(E, (int) toks.size() - 1, g_temp, g_topp);
+        if (nt == llama_vocab_eos(llama_model_get_vocab(E.model))) break;
+        E.seq.push_back(nt);
+
+        char buf[256];
+        int len = llama_token_to_piece(llama_model_get_vocab(E.model), nt, buf, sizeof(buf), 0, false);
+        if (len > 0) out.append(buf, len);
+        if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
+
+        std::vector<llama_token> one = { nt };
+        std::vector<char> w1 = { 1 };
+        decode_range(E, one, p++, true, w1);
+    }
+    return out;
+}
+
+// ── double_forward：因果验证 + 双向草拟 ────────────────────────────────
+static std::string run_double(Engine & E) {
+    std::string out;
+    std::vector<llama_token> toks(g_ctx);
+    int np = llama_tokenize(llama_model_get_vocab(E.model), g_prompt.c_str(),
+                            (int) g_prompt.size(), toks.data(), (int) toks.size(),
+                            true, true);
+    if (np < 0) return out;
+    toks.resize(np);
+
+    // prefill
+    double t0 = now_ms();
+    std::vector<char> wl(toks.size(), 0);
+    wl.back() = 1;
+    decode_range(E, toks, 0, true, wl);
+    g_prefill_ms = now_ms() - t0;
+    E.seq = toks;
+
+    // 第一个 token
+    llama_token nt = sample_at(E, (int) toks.size() - 1, g_temp, g_topp);
+    E.seq.push_back(nt);
+    {
+        char buf[256];
+        int len = llama_token_to_piece(llama_model_get_vocab(E.model), nt, buf, sizeof(buf), 0, false);
+        if (len > 0) out.append(buf, len);
+        if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
+    }
+
+    llama_pos p = (llama_pos) toks.size();   // nt 在 p 位置，尚未 decode
+    std::vector<llama_token> draft;          // 上一轮草稿
+    llama_pos draft_base = p + 1;            // 草稿从哪开始
+
+    while ((int) E.seq.size() < (int) toks.size() + g_n) {
+        // ── 1) 验证：把 nt 和上一轮草稿一起因果解码 ────────────────
+        //    要验证 draft[0..k]，就把 [nt, draft[0..k-1]] 一起送进去
+        std::vector<llama_token> ver;
+        ver.push_back(nt);
+        for (size_t i = 0; i < draft.size(); ++i) ver.push_back(draft[i]);
+        // 只取前 VERIFY 个，避免超窗口
+        if ((int) ver.size() > VERIFY + 1) ver.resize(VERIFY + 1);
+
+        double tv = now_ms();
+        std::vector<char> wv(ver.size(), 0);
+        for (size_t i = 0; i < ver.size(); ++i) wv[i] = 1;   // 每个位置都要 logits（要预测下一个）
+        decode_range(E, ver, p, true, wv);
+        g_verify_ms += now_ms() - tv;
+
+        // ver[i] 的 logits 预测 ver[i+1]
+        int acc = 0;
+        for (size_t i = 0; i + 1 < ver.size(); ++i) {
+            llama_token pred = argmax_at(E, (int) i);
+            if (pred == ver[i + 1]) acc++;
+            else break;
+        }
+        g_n_pass++;
+        g_n_accept += acc;
+
+        // 提交被接受的草稿
+        llama_pos newp = p + 1 + acc;   // nt 已提交；再提交 acc 个草稿
+        for (int i = 0; i < acc; ++i) {
+            E.seq.push_back(draft[i]);
+            char buf[256];
+            int len = llama_token_to_piece(llama_model_get_vocab(E.model), draft[i],
+                                           buf, sizeof(buf), 0, false);
+            if (len > 0) out.append(buf, len);
+            if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
+        }
+        // nt 也算提交了
+        p = newp;
+        if (p >= (llama_pos) toks.size() + g_n) break;
+
+        // ── 2) 草拟：16 个 mask 位，双向 ────────────────────────────
+        snapshot(E);
+        double td = now_ms();
+        std::vector<llama_token> masks(BLOCK, MASK_ID);
+        std::vector<char> wm(BLOCK, 1);
+        decode_range(E, masks, p, false, wm);          // causal = false -> 块内双向
+        g_draft_ms += now_ms() - td;
+
+        std::vector<llama_token> newdraft;
+        for (int i = 0; i < DRAFTS && i < BLOCK; ++i) {
+            newdraft.push_back(argmax_at(E, i));
+        }
+        g_n_draft += (long) newdraft.size();
+
+        // 回滚：mask 位的 KV 和双向污染的递推状态都丢掉
+        llama_memory_seq_rm(E.mem, 0, p, -1);
+        restore(E);
+
+        draft = newdraft;
+        draft_base = p;
+
+        // 下一个 nt：用 mask 位第一个草稿当「待验证的下一个 token」
+        if (!draft.empty()) {
+            nt = draft[0];
+            draft.erase(draft.begin());   // 剩下的留给下一轮验证
+        } else break;
+    }
+    return out;
+}
+
+static void usage() {
+    printf("用法: zaya-bd -m model.gguf -p \"prompt\" [--mode double|ar|single] [-n N]\n");
+}
+
+int main(int argc, char ** argv) {
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        auto next = [&]() -> std::string { return (i + 1 < argc) ? argv[++i] : ""; };
+        if      (a == "-m")      g_model = next();
+        else if (a == "-p")      g_prompt = next();
+        else if (a == "-n")      g_n = std::stoi(next());
+        else if (a == "-c")      g_ctx = std::stoi(next());
+        else if (a == "-ngl")    g_ngl = std::stoi(next());
+        else if (a == "--temp")  g_temp = std::stof(next());
+        else if (a == "--top-p") g_topp = std::stof(next());
+        else if (a == "--stream") g_stream = 1;
+        else if (a == "--mode") {
+            std::string m = next();
+            g_mode = (m == "ar") ? 1 : (m == "single") ? 2 : 0;
+        }
+        else if (a == "--verbose") g_verbose = std::stoi(next());
+        else if (a == "-h" || a == "--help") { usage(); return 0; }
+    }
+    if (g_model.empty()) { usage(); return 1; }
+
+    srand(1234);
+    llama_backend_init();
+
+    Engine E;
+    if (!load(E)) return 1;
+
+    double t0 = now_ms();
+    std::string text;
+    if (g_mode == 1) {
+        text = run_ar(E);
+    } else if (g_mode == 2) {
+        fprintf(stderr, "[zaya] single_forward 需要 patched llama.cpp（混合 mask），"
+                        "当前版本未实现，回退到 double\n");
+        text = run_double(E);
+    } else {
+        text = run_double(E);
+    }
+    double el = (now_ms() - t0) / 1000.0;
+
+    fprintf(stderr, "\n[zaya] 模式=%s 输出 %zu 字符 | %.1fs | %.1f tok/s\n",
+            g_mode == 1 ? "ar" : "double", text.size(), el,
+            (double) (E.seq.size()) / std::max(el, 1e-6));
+    fprintf(stderr, "[zaya] 前向: prefill %.0fms | 验证 %.0fms | 草拟 %.0fms | 快照 %.0fms\n",
+            g_prefill_ms, g_verify_ms, g_draft_ms, g_snap_ms);
+    if (g_mode != 1) {
+        fprintf(stderr, "[zaya] 轮数 %ld | 接受 %ld / 草拟 %ld (%.1f%%) | 平均每轮接受 %.2f\n",
+                g_n_pass, g_n_accept, g_n_draft,
+                g_n_draft ? 100.0 * g_n_accept / g_n_draft : 0.0,
+                g_n_pass ? (double) g_n_accept / g_n_pass : 0.0);
+    }
+    if (!g_stream) printf("%s\n", text.c_str());
+
+    llama_batch_free(E.batch);
+    llama_free(E.ctx);
+    llama_model_free(E.model);
+    llama_backend_free();
+    return 0;
+}

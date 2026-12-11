@@ -101,7 +101,8 @@ P = "Write a Python function that checks whether a number is prime."
 for mode in ("ar", "double"):
     print(f"\n[5] 模式 {mode}", flush=True)
     t0 = time.time()
-    r = subprocess.run([OUT, "-m", GGUF, "-p", P, "-n", "128", "--mode", mode, "-c", "2048"],
+    r = subprocess.run([OUT, "-m", GGUF, "-p", P, "-n", "128", "--mode", mode, "-c", "2048",
+                        "--backend-dir", D],
                        env=env, capture_output=True, text=True, timeout=1800)
     # 只打印我们自己的统计行
     for l in (r.stderr or "").splitlines():

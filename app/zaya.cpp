@@ -50,6 +50,7 @@ static int   g_stream    = 0;
 static float g_temp      = 0.6f;
 static float g_topp      = 0.95f;
 static int   g_verbose   = 1;
+static std::string g_backend_dir;   // 后端 .so 所在目录（--backend-dir 或 ZAYA_BACKEND_DIR）
 
 // ── 计时 ──────────────────────────────────────────────────────────────
 static double g_verify_ms = 0, g_draft_ms = 0, g_prefill_ms = 0, g_snap_ms = 0;
@@ -156,7 +157,11 @@ static bool load(Engine & E) {
     auto mp = llama_model_default_params();
     mp.n_gpu_layers = g_ngl;
     E.model = llama_model_load_from_file(g_model.c_str(), mp);
-    if (!E.model) { fprintf(stderr, "[zaya] 模型加载失败\n"); return false; }
+    if (!E.model) {
+        fprintf(stderr, "[zaya] 模型加载失败（后端目录=%s）\n",
+                g_backend_dir.empty() ? "(默认)" : g_backend_dir.c_str());
+        return false;
+    }
 
     auto cp = llama_context_default_params();
     cp.n_ctx   = g_ctx;
@@ -335,15 +340,28 @@ int main(int argc, char ** argv) {
             g_mode = (m == "ar") ? 1 : (m == "single") ? 2 : 0;
         }
         else if (a == "--verbose") g_verbose = std::stoi(next());
+        else if (a == "--backend-dir") g_backend_dir = next();
         else if (a == "-h" || a == "--help") { usage(); return 0; }
     }
     if (g_model.empty()) { usage(); return 1; }
+
+    if (g_backend_dir.empty()) {
+        const char * e = getenv("ZAYA_BACKEND_DIR");
+        if (e) g_backend_dir = e;
+    }
 
     srand(1234);
     llama_backend_init();
     // 关键：自定义二进制必须自己加载后端（llama-cli 是在 common_init 里做的）。
     // 会扫描可执行文件所在目录，CPU 和 CUDA 一起加载。
-    ggml_backend_load_all();
+    // 后端 .so 可能不在可执行文件旁边（比如二进制放在外层目录），
+    // 所以优先用显式目录；没有就用默认扫描。
+    if (!g_backend_dir.empty()) {
+        if (g_verbose) fprintf(stderr, "[zaya] 从 %s 加载后端\n", g_backend_dir.c_str());
+        ggml_backend_load_all_from_path(g_backend_dir.c_str());
+    } else {
+        ggml_backend_load_all();
+    }
 
     Engine E;
     if (!load(E)) return 1;

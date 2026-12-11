@@ -51,11 +51,18 @@ def get(url, dst, want_gz=False, mirrors=()):
 
 
 print("[1] llama.cpp 预编译包", flush=True)
-MIRROR = ("https://ghproxy.net/",)
+MIRROR = ("https://ghproxy.net/", "https://gh-proxy.com/")
 get(f"{BASE}/llama-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz", BIN, want_gz=True, mirrors=MIRROR)
-get(f"{BASE}/cudart-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz", RT, want_gz=True, mirrors=MIRROR)
-for t in (BIN, RT):
-    subprocess.run(["tar", "xzf", t, "-C", W], check=True)
+subprocess.run(["tar", "xzf", BIN, "-C", W], check=True)
+
+# cudart 是可选：Colab 自带 CUDA 运行时，多数情况不需要。
+# 566MB 在代理下容易失败，失败就跳过，靠系统 CUDA。
+try:
+    get(f"{BASE}/cudart-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz", RT, want_gz=True, mirrors=MIRROR)
+    subprocess.run(["tar", "xzf", RT, "-C", W], check=True)
+    print("  cudart 已解压", flush=True)
+except Exception as e:
+    print(f"  cudart 跳过（{e}）—— 用系统 CUDA", flush=True)
 print("  解压完成", flush=True)
 
 # 找 llama-cli

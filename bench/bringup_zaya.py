@@ -111,13 +111,18 @@ print("  安装 CUDA 12 运行时库（pip）…", flush=True)
 subprocess.run([sys.executable, "-m", "pip", "install", "-q",
                 "nvidia-cuda-runtime-cu12", "nvidia-cublas-cu12"],
                capture_output=True)
+# Colab 预装了 nvidia-cuda-runtime-cu12 / nvidia-cublas-cu12，路径固定：
 c12 = []
-for root, _, files in os.walk("/usr/local/lib/python3"):
-    if any(f.startswith("libcudart.so.12") or f.startswith("libcublas.so.12")
-           or f.startswith("libcublasLt.so.12") for f in files):
-        c12.append(root)
+for pat in ("/usr/local/lib/python3*/dist-packages/nvidia/cuda_runtime/lib",
+            "/usr/local/lib/python3*/dist-packages/nvidia/cublas/lib",
+            "/usr/local/lib/python3*/site-packages/nvidia/cuda_runtime/lib",
+            "/usr/local/lib/python3*/site-packages/nvidia/cublas/lib"):
+    c12 += [d for d in glob.glob(pat) if os.path.isdir(d)]
 c12 = list(dict.fromkeys(c12))
 print("  CUDA 12 库目录:", c12 or "❌ 没找到", flush=True)
+for d in c12:
+    have = [f for f in os.listdir(d) if "cudart" in f or "cublas" in f]
+    print(f"    {d}: {have[:4]}", flush=True)
 
 env = dict(os.environ)
 env["LD_LIBRARY_PATH"] = ":".join([D] + c12 + drv + syscuda + ["/usr/lib64-nvidia"])

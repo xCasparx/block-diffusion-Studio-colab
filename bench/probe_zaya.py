@@ -87,27 +87,68 @@ get("https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF/resolve/main/"
     "Zaya1.5-8B-Diffusion-Q4_K_M.gguf", GGUF, want_gz=False)
 print(f"  大小 {os.path.getsize(GGUF)/2**30:.2f} GiB", flush=True)
 
-print("\n[3] 跑起来（n=128，看架构是否支持）", flush=True)
+print("\n[3] 起 llama-server 测速度", flush=True)
+srv = None
+for root, _, files in os.walk(W):
+    if "llama-server" in files:
+        srv = os.path.join(root, "llama-server")
+        break
+print("  llama-server:", srv, flush=True)
+if not srv:
+    sys.exit(1)
+
+PORT = 8899
+log = open(f"{W}/server.log", "wb")
+proc = subprocess.Popen([srv, "-m", GGUF, "-ngl", "99", "-c", "4096",
+                         "--host", "127.0.0.1", "--port", str(PORT),
+                         "--temp", "0.6", "--top-p", "0.95", "--no-warmup"],
+                        env=env, stdout=log, stderr=subprocess.STDOUT,
+                        start_new_session=True)
+
+import json, urllib.request
+ok = False
+for i in range(180):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2) as h:
+            if h.status == 200:
+                ok = True
+                break
+    except Exception:
+        pass
+    if proc.poll() is not None:
+        break
+    time.sleep(2)
+
+if not ok:
+    print("  服务没起来，日志末尾：", flush=True)
+    print(open(f"{W}/server.log", errors="ignore").read()[-1500:], flush=True)
+    sys.exit(1)
+print("  服务就绪", flush=True)
+
+body = json.dumps({
+    "messages": [{"role": "user",
+                  "content": "Write a Python function that checks whether a number is prime."}],
+    "max_tokens": 256, "temperature": 0.6, "top_p": 0.95,
+    "chat_template_kwargs": {"enable_thinking": False},
+}).encode()
 t0 = time.time()
-r = subprocess.run(
-    [cli, "-m", GGUF, "-ngl", "99", "-c", "4096", "--temp", "0.6", "--top-p", "0.95",
-     "-p", "Write a Python function that checks whether a number is prime.", "-n", "128",
-     "--no-conversation"],
-    env=env, capture_output=True, text=True, timeout=1800)
+rq = urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/chat/completions", data=body,
+                            headers={"Content-Type": "application/json"})
+with urllib.request.urlopen(rq, timeout=1200) as h:
+    j = json.loads(h.read())
 el = time.time() - t0
-print("  rc =", r.returncode, f"| {el:.0f}s", flush=True)
 
-out = r.stdout
-err = r.stderr
-m = re.search(r"([\d.]+) tokens per second", err)
-if not m:
-    m = re.search(r"([\d.]+) t/s", err)
-print(f"  速度: {m.group(1) if m else '?'} tok/s", flush=True)
-print(f"  输出 {len(out)} 字符", flush=True)
-print("  HEAD:", out[:200].replace("\n", " "), flush=True)
-print("  TAIL:", out[-160:].replace("\n", " "), flush=True)
-if r.returncode != 0:
-    print("  --- stderr 末尾 ---", flush=True)
-    print("\n".join(err.splitlines()[-18:]), flush=True)
+txt = (j.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+tm = j.get("timings") or {}
+print(f"\n  墙钟 {el:.1f}s", flush=True)
+if tm:
+    print(f"  prompt {tm.get('prompt_n')} tok / {tm.get('prompt_ms',0)/1000:.1f}s "
+          f"({tm.get('prompt_per_second',0):.1f} tok/s)", flush=True)
+    print(f"  生成 {tm.get('predicted_n')} tok / {tm.get('predicted_ms',0)/1000:.1f}s "
+          f"→ **{tm.get('predicted_per_second',0):.1f} tok/s**", flush=True)
+print(f"  输出 {len(txt)} 字符", flush=True)
+print("  HEAD:", txt[:220].replace("\n", " "), flush=True)
+print("  TAIL:", txt[-140:].replace("\n", " "), flush=True)
 
+proc.terminate()
 print("\nPROBE_DONE", flush=True)

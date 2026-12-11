@@ -131,7 +131,32 @@ prompt 29 tok / 1.8s (15.7 tok/s)
 | **CCA 逐 token 状态更新** | 和 Clover 的 GDN cpy 问题同类 | `nsys` 看 kernel 分布 |
 | **262k 词表的 LM head** | 537M 参数，Q4 下 268MB/token | 算一下理论带宽下限 |
 
-**如果确认是 CPU，补 cudart 后应该能到 40~60 tok/s。这是下一步第一件事。**
+#### 排查过程（4 个错误假设，最后定位）
+
+| # | 假设 | 验证 | 结论 |
+| ---: | --- | --- | --- |
+| 1 | 缺 cudart 包 | 补下载 566MB | ❌ 不是（依赖 `ldd` 检查 0 缺失） |
+| 2 | CUDA 版本不匹配（系统 13.0 vs 包 12.8） | 换 13.5 版 | ❌ 不是 |
+| 3 | 显存检查太早 | 等日志 "model loaded" | ❌ 不是（模型确实在 RAM 里） |
+| 4 | **预编译包的后端注册失效** | `llama-cli --list-devices` | ✅ **`Available devices: (none)`** |
+
+**决定性证据：**
+
+```
+$ llama-cli --list-devices
+Available devices:
+  (none)
+```
+
+**连 CPU 都没注册。** 说明 b13171 这个预编译包的动态后端加载机制在这个环境里完全失效
+（`libggml-cuda.so` 依赖完整，但 registry 里一个设备都没有）。
+
+**启动日志也印证**：只有 10 行，没有 `ggml_cuda_init: found 1 CUDA devices`，
+没有 `load_tensors: offloading 40 layers to GPU`，而且 "model loaded" 在 0.5 秒内完成
+（5.2GB 不可能这么快，实际是走了另一条路径）。
+
+**所以：必须从源码编译。** `bench/build_llama_zaya.py`：
+CUDA sm_75 + Release + 只编 `llama-cli` / `llama-server` 两个目标，约 25~40 分钟。
 
 ### 备用方案：只跑 AR
 

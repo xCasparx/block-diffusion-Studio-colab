@@ -127,7 +127,10 @@ for d in c12:
 env = dict(os.environ)
 env["LD_LIBRARY_PATH"] = ":".join([D] + c12 + drv + syscuda + ["/usr/lib64-nvidia"])
 # 这个构建用动态后端加载，必须显式告诉它 CUDA 后端在哪
-env["GGML_BACKEND_PATH"] = f"{D}/libggml-cuda.so"
+# 不设 GGML_BACKEND_PATH：它只能指定单个 .so，设了就只剩一个后端，
+# 而 llama.cpp 建 buffer 列表时必须同时有 CPU + CUDA。
+# 默认会扫描可执行文件所在目录，libcuda.so.1 到位后就能两个都加载。
+env.pop("GGML_BACKEND_PATH", None)
 
 def gpu_used():
     r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],

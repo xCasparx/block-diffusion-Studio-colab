@@ -52,7 +52,10 @@ env = dict(os.environ)
 env["LD_LIBRARY_PATH"] = ":".join([D, f"{N}/cuda_runtime/lib", f"{N}/cublas/lib",
                                    *J, "/usr/lib64-nvidia",
                                    "/usr/local/cuda-13.0/lib64"])
-env["GGML_BACKEND_PATH"] = f"{D}/libggml-cuda.so"
+# 不设 GGML_BACKEND_PATH：它只能指定单个 .so，设了就只剩一个后端，
+# 而 llama.cpp 建 buffer 列表时必须同时有 CPU + CUDA。
+# 默认会扫描可执行文件所在目录，libcuda.so.1 到位后就能两个都加载。
+env.pop("GGML_BACKEND_PATH", None)
 
 P = "Write a Python function that checks whether a number is prime."
 for mode in ("ar", "double"):

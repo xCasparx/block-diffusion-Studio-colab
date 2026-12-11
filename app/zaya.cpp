@@ -148,6 +148,7 @@ static bool decode_range(Engine & E, const std::vector<llama_token> & toks,
 
 static void snapshot(Engine & E) {
     double t = now_ms();
+    // 懒取：decode 之前状态是空的，get_size 会返回 0（那就是个空快照）
     if (E.snap_size == 0) E.snap_size = llama_state_seq_get_size(E.ctx, 0);
     E.snap.resize(E.snap_size);
     llama_state_seq_get_data(E.ctx, E.snap.data(), E.snap.size(), 0);
@@ -172,8 +173,9 @@ static bool load(Engine & E) {
 
     auto cp = llama_context_default_params();
     cp.n_ctx   = g_ctx;
-    cp.n_batch = std::max(g_ctx, BLOCK + VERIFY);
-    cp.n_ubatch= cp.n_batch;
+    // n_ubatch 太大会让首次 decode 分配巨大缓冲 + 图捕获极慢（实测 117s）
+    cp.n_batch  = std::max(g_ctx, BLOCK + VERIFY);
+    cp.n_ubatch = 512;
     cp.n_seq_max = 1;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     E.ctx = llama_init_from_model(E.model, cp);
@@ -183,18 +185,30 @@ static bool load(Engine & E) {
     E.n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(E.model));
     E.batch   = llama_batch_init(std::max(g_ctx, BLOCK + VERIFY), 0, 1);
 
-    // 快照大小（决定回滚成本）
-    E.snap_size = llama_state_seq_get_size(E.ctx, 0);
-    if (g_verbose) fprintf(stderr, "[zaya] 快照大小 %.2f MB\n", E.snap_size / 1048576.0);
+    // 快照大小在第一次 decode 之后才知道（此时状态为空，get_size 返回 0）
     return true;
 }
 
 // ── AR 基线 ───────────────────────────────────────────────────────────
 static std::string run_ar(Engine & E) {
     std::string out;
+    // ZAYA 是聊天模型，必须套模板，否则输出会退化成乱码
+    std::string prompt = g_prompt;
+    {
+        const llama_chat_message msg = { "user", g_prompt.c_str() };
+        std::vector<char> buf(g_prompt.size() + 4096);
+        int n = llama_chat_apply_template(E.model, nullptr, &msg, 1, true,
+                                          buf.data(), (int) buf.size());
+        if (n > 0 && n <= (int) buf.size()) {
+            prompt.assign(buf.data(), n);
+            if (g_verbose) fprintf(stderr, "[zaya] 套用 chat template（%d 字节）\n", n);
+        } else {
+            if (g_verbose) fprintf(stderr, "[zaya] chat template 不可用，用原始 prompt\n");
+        }
+    }
     std::vector<llama_token> toks(g_ctx);
-    int np = llama_tokenize(llama_model_get_vocab(E.model), g_prompt.c_str(),
-                            (int) g_prompt.size(), toks.data(), (int) toks.size(),
+    int np = llama_tokenize(llama_model_get_vocab(E.model), prompt.c_str(),
+                            (int) prompt.size(), toks.data(), (int) toks.size(),
                             true, true);
     if (np < 0) { fprintf(stderr, "[zaya] tokenize 失败\n"); return out; }
     toks.resize(np);
@@ -230,9 +244,17 @@ static std::string run_ar(Engine & E) {
 // ── double_forward：因果验证 + 双向草拟 ────────────────────────────────
 static std::string run_double(Engine & E) {
     std::string out;
+    std::string prompt = g_prompt;
+    {
+        const llama_chat_message msg = { "user", g_prompt.c_str() };
+        std::vector<char> buf(g_prompt.size() + 4096);
+        int n = llama_chat_apply_template(E.model, nullptr, &msg, 1, true,
+                                          buf.data(), (int) buf.size());
+        if (n > 0 && n <= (int) buf.size()) prompt.assign(buf.data(), n);
+    }
     std::vector<llama_token> toks(g_ctx);
-    int np = llama_tokenize(llama_model_get_vocab(E.model), g_prompt.c_str(),
-                            (int) g_prompt.size(), toks.data(), (int) toks.size(),
+    int np = llama_tokenize(llama_model_get_vocab(E.model), prompt.c_str(),
+                            (int) prompt.size(), toks.data(), (int) toks.size(),
                             true, true);
     if (np < 0) return out;
     toks.resize(np);

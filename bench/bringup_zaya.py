@@ -45,9 +45,28 @@ MIRRORS = ("https://ghproxy.net/", "https://gh-proxy.com/", "https://ghfast.top/
 
 # ── 1) 二进制 ──────────────────────────────────────────────────
 print("\n[1] llama.cpp 预编译包（含 zaya1）", flush=True)
-tgz = f"{W}/llama-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz"
-u = f"{BASE}/llama-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz"
-if not fetch([u] + [m + u for m in MIRRORS], tgz, b"\x1f\x8b"):
+# 关键：二进制必须和系统 CUDA 主版本一致，否则 libggml-cuda.so 会静默加载失败。
+sysmajor = "13"
+for d in glob.glob("/usr/local/cuda-*"):
+    m = re.search(r"cuda-(\d+)\.", d)
+    if m:
+        sysmajor = m.group(1)
+        break
+print(f"  系统 CUDA 主版本: {sysmajor}", flush=True)
+
+# 按匹配度排优先级：先同主版本，再其他
+variants = ["13.5", "13.0", "12.8", "12.4"]
+variants.sort(key=lambda v: 0 if v.split(".")[0] == sysmajor else 1)
+tgz = None
+for v in variants:
+    name = f"llama-{TAG}-bin-ubuntu-cuda-{v}-x64.tar.gz"
+    dst = f"{W}/{name}"
+    u = f"{BASE}/{name}"
+    print(f"  尝试 CUDA {v} 版…", flush=True)
+    if fetch([u] + [m + u for m in MIRRORS], dst, b"\x1f\x8b"):
+        tgz = dst
+        break
+if not tgz:
     sys.exit("二进制下载失败")
 subprocess.run(["tar", "xzf", tgz, "-C", W], check=True)
 D = f"{W}/llama-{TAG}"

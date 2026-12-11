@@ -197,7 +197,9 @@ static std::string run_ar(Engine & E) {
     {
         const llama_chat_message msg = { "user", g_prompt.c_str() };
         std::vector<char> buf(g_prompt.size() + 4096);
-        int n = llama_chat_apply_template(E.model, nullptr, &msg, 1, true,
+        // 新版签名没有 model 参数，模板要先从模型元数据里取
+        const char * tmpl = llama_model_chat_template(E.model, nullptr);
+        int n = llama_chat_apply_template(tmpl, &msg, 1, true,
                                           buf.data(), (int) buf.size());
         if (n > 0 && n <= (int) buf.size()) {
             prompt.assign(buf.data(), n);
@@ -248,7 +250,9 @@ static std::string run_double(Engine & E) {
     {
         const llama_chat_message msg = { "user", g_prompt.c_str() };
         std::vector<char> buf(g_prompt.size() + 4096);
-        int n = llama_chat_apply_template(E.model, nullptr, &msg, 1, true,
+        // 新版签名没有 model 参数，模板要先从模型元数据里取
+        const char * tmpl = llama_model_chat_template(E.model, nullptr);
+        int n = llama_chat_apply_template(tmpl, &msg, 1, true,
                                           buf.data(), (int) buf.size());
         if (n > 0 && n <= (int) buf.size()) prompt.assign(buf.data(), n);
     }

@@ -24,6 +24,7 @@
 //   zaya-bd -m model.gguf -p "..." --mode ar -n 256
 
 #include "llama.h"
+#include "ggml-backend.h"
 
 #include <algorithm>
 #include <chrono>
@@ -340,6 +341,9 @@ int main(int argc, char ** argv) {
 
     srand(1234);
     llama_backend_init();
+    // 关键：自定义二进制必须自己加载后端（llama-cli 是在 common_init 里做的）。
+    // 会扫描可执行文件所在目录，CPU 和 CUDA 一起加载。
+    ggml_backend_load_all();
 
     Engine E;
     if (!load(E)) return 1;

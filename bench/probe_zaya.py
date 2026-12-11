@@ -14,19 +14,46 @@ RT = f"{W}/cudart-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz"
 GGUF = f"{W}/Zaya1.5-8B-Diffusion-Q4_K_M.gguf"
 
 
-def get(url, dst):
-    if os.path.exists(dst) and os.path.getsize(dst) > 10 * 2**20:
-        print(f"  已有 {os.path.basename(dst)}", flush=True)
+def _ok(path, want_gz):
+    """校验：文件存在、够大、且真的是 gzip（1f 8b）或 GGUF（47 47 55 46）。"""
+    if not os.path.exists(path):
+        return False
+    n = os.path.getsize(path)
+    if n < 5 * 2**20:
+        return False
+    with open(path, "rb") as f:
+        magic = f.read(4)
+    if want_gz:
+        return magic[:2] == b"\x1f\x8b"
+    return magic == b"GGUF"
+
+
+def get(url, dst, want_gz=False, mirrors=()):
+    if _ok(dst, want_gz):
+        print(f"  已有 {os.path.basename(dst)} ({os.path.getsize(dst)/2**20:.0f} MB)", flush=True)
         return
-    print(f"  下载 {os.path.basename(dst)} …", flush=True)
-    r = subprocess.run(["curl", "-L", "-C", "-", "--retry", "5", "-sS", "-o", dst, url])
-    if r.returncode != 0 or not os.path.exists(dst):
-        raise RuntimeError(f"下载失败: {url}")
+    if os.path.exists(dst):
+        os.remove(dst)
+    # 直连失败时依次试镜像（代理环境常见 502 / 返回 HTML）
+    cands = [url] + [m + url for m in mirrors]
+    for i, u in enumerate(cands):
+        print(f"  下载 {os.path.basename(dst)} … (源 {i+1}/{len(cands)})", flush=True)
+        subprocess.run(["curl", "-L", "-C", "-", "--retry", "3", "--retry-delay", "2",
+                        "-sS", "--max-time", "1800", "-o", dst, u])
+        if _ok(dst, want_gz):
+            print(f"    ✓ {os.path.getsize(dst)/2**20:.0f} MB", flush=True)
+            return
+        got = os.path.getsize(dst) / 2**20 if os.path.exists(dst) else 0
+        print(f"    ✗ 无效（{got:.0f} MB，前 4 字节不是预期格式）", flush=True)
+        if os.path.exists(dst):
+            os.remove(dst)
+    raise RuntimeError(f"所有源都失败: {url}")
 
 
 print("[1] llama.cpp 预编译包", flush=True)
-get(f"{BASE}/llama-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz", BIN)
-get(f"{BASE}/cudart-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz", RT)
+MIRROR = ("https://ghproxy.net/",)
+get(f"{BASE}/llama-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz", BIN, want_gz=True, mirrors=MIRROR)
+get(f"{BASE}/cudart-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz", RT, want_gz=True, mirrors=MIRROR)
 for t in (BIN, RT):
     subprocess.run(["tar", "xzf", t, "-C", W], check=True)
 print("  解压完成", flush=True)
@@ -50,7 +77,7 @@ env["LD_LIBRARY_PATH"] = f"{libdir}:{env.get('LD_LIBRARY_PATH','')}"
 
 print("\n[2] 模型 Q4_K_M (5.61GB)", flush=True)
 get("https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF/resolve/main/"
-    "Zaya1.5-8B-Diffusion-Q4_K_M.gguf", GGUF)
+    "Zaya1.5-8B-Diffusion-Q4_K_M.gguf", GGUF, want_gz=False)
 print(f"  大小 {os.path.getsize(GGUF)/2**30:.2f} GiB", flush=True)
 
 print("\n[3] 跑起来（n=128，看架构是否支持）", flush=True)

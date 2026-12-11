@@ -105,8 +105,22 @@ for pat in ("/usr/lib64-nvidia/libcuda.so.1",
 drv = list(dict.fromkeys(drv))
 print("  驱动库目录:", drv or "❌ 没找到 libcuda.so.1", flush=True)
 
+# 12.8 的二进制要 libcudart.so.12 / libcublas.so.12，系统只有 13.x。
+# 用 pip 装 CUDA 12 运行时（比下 566MB 的 cudart 包快得多）。
+print("  安装 CUDA 12 运行时库（pip）…", flush=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q",
+                "nvidia-cuda-runtime-cu12", "nvidia-cublas-cu12"],
+               capture_output=True)
+c12 = []
+for root, _, files in os.walk("/usr/local/lib/python3"):
+    if any(f.startswith("libcudart.so.12") or f.startswith("libcublas.so.12")
+           or f.startswith("libcublasLt.so.12") for f in files):
+        c12.append(root)
+c12 = list(dict.fromkeys(c12))
+print("  CUDA 12 库目录:", c12 or "❌ 没找到", flush=True)
+
 env = dict(os.environ)
-env["LD_LIBRARY_PATH"] = ":".join([D] + drv + syscuda + ["/usr/lib64-nvidia"])
+env["LD_LIBRARY_PATH"] = ":".join([D] + c12 + drv + syscuda + ["/usr/lib64-nvidia"])
 # 这个构建用动态后端加载，必须显式告诉它 CUDA 后端在哪
 env["GGML_BACKEND_PATH"] = f"{D}/libggml-cuda.so"
 

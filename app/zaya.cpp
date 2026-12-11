@@ -105,19 +105,18 @@ static llama_token sample_at(Engine & E, int i, float temp, float topp) {
         sum += p;
     }
     std::sort(v.begin(), v.end(), [](auto & a, auto & b) { return a.first > b.first; });
+    // 先截出 top-p 集合，再在集合内按权重采（不能遍历整个 v）
     double cum = 0, lim = topp * sum;
-    for (auto & e : v) {
-        cum += e.first;
-        if (cum >= lim) {
-            // 在截断集合内按权重采
-            double r = (double) rand() / RAND_MAX * cum;
-            double c = 0;
-            for (auto & e2 : v) {
-                c += e2.first;
-                if (c >= r) return (llama_token) e2.second;
-            }
-            return (llama_token) e.first;
-        }
+    size_t keep = v.size();
+    for (size_t i = 0; i < v.size(); ++i) {
+        cum += v[i].first;
+        if (cum >= lim) { keep = i + 1; break; }
+    }
+    double r = (double) rand() / RAND_MAX * cum;
+    double c = 0;
+    for (size_t i = 0; i < keep; ++i) {
+        c += v[i].first;
+        if (c >= r) return (llama_token) v[i].second;
     }
     return (llama_token) v[0].second;
 }
@@ -224,8 +223,11 @@ static std::string run_ar(Engine & E) {
     E.seq = toks;
     llama_pos p = (llama_pos) toks.size();
 
+    // 每轮 decode 后 logits 都在索引 0（batch 只有一个 token），
+    // 不能一直读 prefill 的最后一个位置。
+    int logit_idx = (int) toks.size() - 1;
     for (int i = 0; i < g_n; ++i) {
-        llama_token nt = sample_at(E, (int) toks.size() - 1, g_temp, g_topp);
+        llama_token nt = sample_at(E, logit_idx, g_temp, g_topp);
         if (nt == llama_vocab_eos(llama_model_get_vocab(E.model))) break;
         E.seq.push_back(nt);
 
@@ -239,6 +241,7 @@ static std::string run_ar(Engine & E) {
         double tt = now_ms();
         decode_range(E, one, p++, true, w1);
         if (g_tok_n < 64) g_tok_ms[g_tok_n++] = now_ms() - tt;
+        logit_idx = 0;   // 单 token batch 的 logits 在索引 0
     }
     return out;
 }
@@ -274,6 +277,7 @@ static std::string run_double(Engine & E) {
     // 第一个 token
     llama_token nt = sample_at(E, (int) toks.size() - 1, g_temp, g_topp);
     E.seq.push_back(nt);
+    (void) 0;
     {
         char buf[256];
         int len = llama_token_to_piece(llama_model_get_vocab(E.model), nt, buf, sizeof(buf), 0, false);

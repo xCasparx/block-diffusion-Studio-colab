@@ -208,10 +208,16 @@ static std::string run_ar(Engine & E) {
         }
     }
     std::vector<llama_token> toks(g_ctx);
+    // add_special=false：chat template 已经包含 <|im_start|> 等特殊 token，再加 BOS 会让 prompt 畸形
     int np = llama_tokenize(llama_model_get_vocab(E.model), prompt.c_str(),
                             (int) prompt.size(), toks.data(), (int) toks.size(),
-                            true, true);
+                            false, true);
     if (np < 0) { fprintf(stderr, "[zaya] tokenize 失败\n"); return out; }
+    if (g_verbose >= 2) {
+        fprintf(stderr, "[zaya] prompt %d tokens:", np);
+        for (int i = 0; i < std::min(np, 20); ++i) fprintf(stderr, " %d", toks[i]);
+        fprintf(stderr, "\n");
+    }
     toks.resize(np);
 
     double t0 = now_ms();
@@ -235,6 +241,7 @@ static std::string run_ar(Engine & E) {
         int len = llama_token_to_piece(llama_model_get_vocab(E.model), nt, buf, sizeof(buf), 0, false);
         if (len > 0) out.append(buf, len);
         if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
+        if (g_verbose >= 2) fprintf(stderr, "  gen %d: %d %s\n", i, nt, std::string(buf, std::max(len,0)).c_str());
 
         std::vector<llama_token> one = { nt };
         std::vector<char> w1 = { 1 };
@@ -262,8 +269,13 @@ static std::string run_double(Engine & E) {
     std::vector<llama_token> toks(g_ctx);
     int np = llama_tokenize(llama_model_get_vocab(E.model), prompt.c_str(),
                             (int) prompt.size(), toks.data(), (int) toks.size(),
-                            true, true);
+                            false, true);
     if (np < 0) return out;
+    if (g_verbose >= 2) {
+        fprintf(stderr, "[zaya] prompt %d tokens:", np);
+        for (int i = 0; i < std::min(np, 20); ++i) fprintf(stderr, " %d", toks[i]);
+        fprintf(stderr, "\n");
+    }
     toks.resize(np);
 
     // prefill

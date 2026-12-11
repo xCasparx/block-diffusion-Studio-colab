@@ -28,7 +28,7 @@ if r.returncode != 0:
 
 print("\n=== 我的 AR，n=32，打 token id ===", flush=True)
 r = subprocess.run([OUT, "-m", GGUF, "-p", P, "-n", "32", "--mode", "ar",
-                    "-c", "2048", "--backend-dir", D],
+                    "-c", "2048", "--backend-dir", D, "--verbose", "2"],
                    env=env, capture_output=True, text=True, timeout=900)
 for l in (r.stderr or "").splitlines():
     if l.startswith("[zaya]"):

@@ -29,13 +29,19 @@ def fetch(urls, dst, magic=None, minmb=5):
         os.remove(dst)
     for i, u in enumerate(urls, 1):
         print(f"  下载 {os.path.basename(dst)} [源 {i}/{len(urls)}]", flush=True)
-        subprocess.run(["curl", "-L", "--retry", "2", "--retry-delay", "2", "-sS",
-                        "--max-time", "2400", "-o", dst, u])
-        if ok(dst, magic, minmb):
-            print(f"    ✓ {os.path.getsize(dst)/2**20:.0f} MB", flush=True)
-            return True
+        t0 = time.time()
+        # 关键：低速 30s（<64KB/s）就中断，否则卡住的源会一直等
+        r = subprocess.run(["curl", "-L", "-sS", "--connect-timeout", "15",
+                            "--speed-limit", "65536", "--speed-time", "30",
+                            "--max-time", "900", "-o", dst, u],
+                           capture_output=True, text=True)
+        el = time.time() - t0
         got = os.path.getsize(dst)/2**20 if os.path.exists(dst) else 0
-        print(f"    ✗ {got:.0f} MB", flush=True)
+        if ok(dst, magic, minmb):
+            print(f"    ✓ {got:.0f} MB / {el:.0f}s", flush=True)
+            return True
+        err = (r.stderr or "").strip().splitlines()
+        print(f"    ✗ {got:.0f} MB / {el:.0f}s {err[-1][:80] if err else ''}", flush=True)
         if os.path.exists(dst):
             os.remove(dst)
     return False

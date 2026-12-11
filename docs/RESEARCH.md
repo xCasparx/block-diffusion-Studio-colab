@@ -155,8 +155,46 @@ Available devices:
 没有 `load_tensors: offloading 40 layers to GPU`，而且 "model loaded" 在 0.5 秒内完成
 （5.2GB 不可能这么快，实际是走了另一条路径）。
 
-**所以：必须从源码编译。** `bench/build_llama_zaya.py`：
-CUDA sm_75 + Release + 只编 `llama-cli` / `llama-server` 两个目标，约 25~40 分钟。
+#### ✅ 最终解决：四个条件缺一不可（2026-12-12 00:30）
+
+**不用编译。** 预编译包能跑，但必须同时满足：
+
+| # | 条件 | 说明 | 怎么来的 |
+| ---: | --- | --- | --- |
+| 1 | **二进制用 CUDA 12.8 版** | 13.5 版的 PTX 在 13.0 驱动上报 `unsupported toolchain` | 驱动的 CUDA 版本必须 ≥ 二进制 |
+| 2 | **`libcuda.so.1`** | NVIDIA 驱动库，**不在 CUDA 工具链里** | `/root/.julia/artifacts/*/lib` 或 `/usr/lib64-nvidia` |
+| 3 | **`libcudart.so.12` / `libcublas.so.12`** | 12.8 二进制要 CUDA 12 运行时，系统只有 13.x | **pip 已装**：`nvidia-cuda-runtime-cu12` / `nvidia-cublas-cu12`<br>路径 `/usr/local/lib/python3.13/dist-packages/nvidia/*/lib` |
+| 4 | **`GGML_BACKEND_PATH`** | 这个构建用动态后端加载，必须显式指向 `.so` | `=$D/libggml-cuda.so`（**单个文件，不认冒号分隔**） |
+
+**完整环境变量：**
+
+```bash
+D=/content/zaya/llama-b13171
+N=/usr/local/lib/python3.13/dist-packages/nvidia
+J=/root/.julia/artifacts/4683b79a013af4321cd330b53d9449143097d481/lib
+
+export LD_LIBRARY_PATH=$D:$N/cuda_runtime/lib:$N/cublas/lib:$J:/usr/lib64-nvidia:/usr/local/cuda-13.0/lib64
+export GGML_BACKEND_PATH=$D/libggml-cuda.so
+```
+
+**验证：**
+
+```
+$ llama-cli --list-devices
+Available devices:
+  CUDA0: Tesla T4 (14912 MiB, 14807 MiB free)
+```
+
+### 实测结果：6.7 → **64.6 tok/s（9.6 倍）**
+
+| | 显存 | 速度 | 输出 |
+| --- | ---: | ---: | --- |
+| CPU（之前） | 0 MiB | 6.7 tok/s | 正常 |
+| **GPU（现在）** | **5567 MiB** | **64.6 tok/s** | `is_prime` 函数，结构完整 |
+
+**64.6 tok/s 比 Clover 的 AR（39）快 65%，而且 ZAYA 是 SWE-bench 61.1% 的模型。**
+
+**这个数字改变了整个项目的判断：ZAYA 在 T4 上完全可用。**
 
 ### 备用方案：只跑 AR
 

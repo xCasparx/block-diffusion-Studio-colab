@@ -109,6 +109,30 @@ T4 是 sm_75，远低于要求。
 | **llama.cpp 是否暴露 causal_attn** | 有 `llama_set_causal_attn()`，Clover 用过 |
 | **mask token 4 是否正确** | 需要验证（config 里写的是 4） |
 
+### 实测：T4 上跑起来了，但只有 6.7 tok/s（2026-12-11 22:40）
+
+**跑通了**：llama.cpp 官方预编译包 `b13171`（含 `zaya1` 架构）+ Q4_K_M GGUF（5.23 GiB）。
+
+```
+prompt 29 tok / 1.8s (15.7 tok/s)
+生成 140 tok / 20.8s → 6.7 tok/s
+```
+
+**输出质量正常**（英文，写了一个 `is_prime` 函数，结构完整）。
+
+**但 6.7 tok/s 慢得反常**：Clover 是 35B/3B 激活、39 tok/s；ZAYA 是 8.8B/1.3B，反而只有 1/6。
+
+**可能原因（待验证）：**
+
+| 猜测 | 依据 | 怎么验 |
+| --- | --- | --- |
+| **退回 CPU** | 5.23GB / 6.7 tok/s ≈ 149ms/token，正好是 CPU 带宽量级（~35GB/s） | 看启动日志的 `offloading N layers to GPU`；`nvidia-smi` 看显存占用 |
+| **缺 cudart** | 官方包分 `llama-...` 和 `cudart-...` 两个，后者 566MB 在代理下下载失败，我跳过了 | 补上 cudart 再测 |
+| **CCA 逐 token 状态更新** | 和 Clover 的 GDN cpy 问题同类 | `nsys` 看 kernel 分布 |
+| **262k 词表的 LM head** | 537M 参数，Q4 下 268MB/token | 算一下理论带宽下限 |
+
+**如果确认是 CPU，补 cudart 后应该能到 40~60 tok/s。这是下一步第一件事。**
+
 ### 备用方案：只跑 AR
 
 **如果 BD 走不通，AR 本身也有价值：**
@@ -201,7 +225,8 @@ text, stats = generate(engine, "Solve 3x^2 - 7x + 2 = 0.", mode="gated_of")
 
 | # | 做什么 | 为什么先做 |
 | ---: | --- | --- |
-| 1 | **ZAYA AR 实测**（Q4_K_M） | 10 分钟就能知道 T4 上多少 tok/s；如果 AR 就慢，BD 更没戏 |
+| 1 | ~~ZAYA AR 实测~~ | ✅ **已完成：6.7 tok/s（异常慢，待查是否 CPU）** |
+| 1b | **查清 6.7 tok/s 的原因**（补 cudart / 看日志） | 决定 ZAYA 值不值得继续 |
 | 2 | **ZAYA BD 原型**（自写解码器） | 用 mask 位 + causal_attn=false，先看接受率和质量 |
 | 3 | **basil 装上跑通** | 官方引擎，bf16，验证 T4 能不能跑 |
 | 4 | **统一界面** | 三个模型 + 各自的可调参数 |

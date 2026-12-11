@@ -54,6 +54,9 @@ static std::string g_backend_dir;   // 后端 .so 所在目录（--backend-dir �
 
 // ── 计时 ──────────────────────────────────────────────────────────────
 static double g_verify_ms = 0, g_draft_ms = 0, g_prefill_ms = 0, g_snap_ms = 0;
+static int    g_cur_causal = -1;   // -1=未知；只在变化时才调 llama_set_causal_attn
+static double g_tok_ms[64];        // 前若干 token 的耗时
+static int    g_tok_n = 0;
 static long   g_n_draft = 0, g_n_accept = 0, g_n_pass = 0;
 
 struct Engine {
@@ -125,7 +128,11 @@ static bool decode_range(Engine & E, const std::vector<llama_token> & toks,
                          llama_pos pos0, bool causal,
                          const std::vector<char> & want_logits) {
     if (toks.empty()) return true;
-    llama_set_causal_attn(E.ctx, causal);
+    // 只在变化时调用：每次调用可能让计算图缓存失效
+    if ((int) causal != g_cur_causal) {
+        llama_set_causal_attn(E.ctx, causal);
+        g_cur_causal = (int) causal;
+    }
 
     E.batch.n_tokens = (int) toks.size();
     for (int i = 0; i < (int) toks.size(); ++i) {
@@ -168,7 +175,7 @@ static bool load(Engine & E) {
     cp.n_batch = std::max(g_ctx, BLOCK + VERIFY);
     cp.n_ubatch= cp.n_batch;
     cp.n_seq_max = 1;
-    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     E.ctx = llama_init_from_model(E.model, cp);
     if (!E.ctx) { fprintf(stderr, "[zaya] ctx 创建失败\n"); return false; }
 
@@ -213,7 +220,9 @@ static std::string run_ar(Engine & E) {
 
         std::vector<llama_token> one = { nt };
         std::vector<char> w1 = { 1 };
+        double tt = now_ms();
         decode_range(E, one, p++, true, w1);
+        if (g_tok_n < 64) g_tok_ms[g_tok_n++] = now_ms() - tt;
     }
     return out;
 }
@@ -384,6 +393,11 @@ int main(int argc, char ** argv) {
             (double) (E.seq.size()) / std::max(el, 1e-6));
     fprintf(stderr, "[zaya] 前向: prefill %.0fms | 验证 %.0fms | 草拟 %.0fms | 快照 %.0fms\n",
             g_prefill_ms, g_verify_ms, g_draft_ms, g_snap_ms);
+    if (g_tok_n > 0) {
+        fprintf(stderr, "[zaya] 单 token 解码: ");
+        for (int i = 0; i < std::min(g_tok_n, 8); ++i) fprintf(stderr, "%.0f ", g_tok_ms[i]);
+        fprintf(stderr, "ms\n");
+    }
     if (g_mode != 1) {
         fprintf(stderr, "[zaya] 轮数 %ld | 接受 %ld / 草拟 %ld (%.1f%%) | 平均每轮接受 %.2f\n",
                 g_n_pass, g_n_accept, g_n_draft,

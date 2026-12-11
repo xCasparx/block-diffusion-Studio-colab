@@ -1,0 +1,102 @@
+# 当前状态（2026-12-12 01:55）
+
+## 已完成
+
+### 1. ZAYA 在 T4 上跑通 GPU（重要突破）
+
+**四个条件缺一不可**，排查花了很久，因为每层都掩盖下一层：
+
+| # | 条件 | 说明 |
+| ---: | --- | --- |
+| 1 | 二进制用 **CUDA 12.8** 版 | 13.5 的 PTX 在 13.0 驱动上报 `unsupported toolchain` |
+| 2 | **`libcuda.so.1`** | NVIDIA 驱动库，**不在 CUDA 工具链里**；在 `/root/.julia/artifacts/*/lib` 或 `/usr/lib64-nvidia` |
+| 3 | **`libcudart.so.12` / `libcublas.so.12`** | 12.8 二进制要 CUDA 12 运行时，系统只有 13.x；pip 的 `nvidia-*-cu12` 已装，路径 `/usr/local/lib/python3.13/dist-packages/nvidia/*/lib` |
+| 4 | **不要设 `GGML_BACKEND_PATH`** | 它只能指定单个 `.so`，设了就只剩一个后端 → `no CPU backend found` |
+
+**结果：显存 5567 MiB，64.6 tok/s（llama-server）。**
+
+### 2. 自写解码器 `app/zaya.cpp`
+
+- **AR 模式**：稳定后 **1~2ms/token（约 600 tok/s）**，比 llama-server 快 10 倍
+  （llama-server 的 `n_ubatch=2048` 有浪费）
+- **double_forward**：因果验证 + 双向草拟，用 `llama_set_causal_attn()` 逐次切换
+- 快照回滚：`llama_state_seq_get_data/set_data`（84ms）
+
+### 3. 修掉的 bug（每一个都真实存在）
+
+| bug | 现象 |
+| --- | --- |
+| `llama_set_causal_attn` 每次都调 | 图缓存失效 |
+| `n_ubatch=2048` | 首次 decode 分配巨大缓冲，prefill 117s |
+| 快照大小在 decode 前取 | 得到 0，回滚是空操作 → mask 污染 CCA 状态 |
+| **AR 循环 logits 索引写死** | 每轮都从 prefill 最后一个位置采样 → 输出 `o<think>` 就停 |
+| top-p 采样越界 | 会返回截断集合之外的 token |
+| 没套 chat template | 聊天模型喂原始文本退化 |
+| `ggml_backend_load_all()` 扫不到 .so | 二进制在外层目录，要 `_from_path` |
+
+## 未完成
+
+### 1. double_forward 还没验证
+
+**最后一次跑的数据（不可信，因为上面几个 bug 还没修）：**
+```
+轮数 64 | 接受 67/71 (94.1%) | 平均每轮接受 1.05
+输出 'AAGUEAGUEAGUEerale...'   ← 退化
+```
+**修完 bug 后还没重跑。这是明天的第一件事。**
+
+### 2. single_forward 需要打补丁
+
+**llama.cpp 的 `causal_attn` 只有全开/全关**，做不到「前缀因果 + 块内双向」的混合 mask。
+要改 `build_attn_inp_kq_mask`，加逐位置可见性。
+
+**设计已写好在 `docs/ZAYA-BD-DESIGN.md`。**
+
+### 3. 多账号登录
+
+**账号管理器 `tools/colab_acct.py` 已写好**（list/use/save/rotate）。
+
+**登录脚本 `tools/oauth_login.py` 改成文件轮询**——之前的 FIFO 方案不可靠：
+两个后台进程抢同一个 FIFO 的读端，进程一被中断就丢 PKCE。
+
+**账号情况（用户提供）：**
+
+| # | 代号 | 状态 |
+| ---: | --- | --- |
+| 1 | acct1 | ✅ 可用（今天额度用完，明天恢复） |
+| 2 | acct2 | ❌ **锁在网页，不能用 API** |
+| 3 | acct3 | ✅ 可用（需 iPad 2FA） |
+| 4 | acct4 | ✅ 可用 |
+
+**实际能轮换的是 acct1 / acct3 / acct4。acct2 跳过。**
+
+**明天（只登录 1 / 3 / 4）：**
+```bash
+python3 tools/oauth_login.py acct1
+python3 tools/oauth_login.py acct3     # 需要 iPad 2FA
+python3 tools/oauth_login.py acct4
+python3 tools/colab_acct.py list
+python3 tools/colab_acct.py rotate     # 自动挑有额度的
+```
+
+## 明天的最短路径
+
+1. **登录 1~2 个账号**（`oauth_login.py`，文件轮询不会再丢）
+2. `python3 bench/all_in_one.py` —— 重编译 + 测 AR 和 double
+3. **看 double_forward 的真实接受率和 tok/s**
+4. 如果 double 不划算（2 次前向摊不平），再决定要不要打 single_forward 的补丁
+5. 之后才做网页端和**具象化草稿**（用户最看重的功能）
+
+## 关键数字（备忘）
+
+| 项 | 值 |
+| --- | --- |
+| ZAYA AR（llama-server） | 64.6 tok/s |
+| ZAYA AR（自写，稳态） | 1~2ms/token ≈ 600 tok/s |
+| ZAYA 显存 | 5567 MiB（Q4_K_M 5.23 GiB） |
+| mask token id | **4** |
+| block size | **16** |
+| 草稿数（double） | 15 |
+| 验证位 | 8 |
+| 词表 | 262,147 |
+| EOS / EOT | 1 / 106 |

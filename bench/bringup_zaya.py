@@ -1,0 +1,134 @@
+"""一次性拉起 ZAYA：下载 -> 诊断 GPU -> 必要时从源码编译 -> 测速。
+
+用法（Colab 里一行）：
+    !cd /content && curl -sL <repo>/tar.gz|tar xz -C /tmp && mv /tmp/...-main bds && python3 bds/bench/bringup_zaya.py
+"""
+import glob, json, os, re, subprocess, sys, time, urllib.request
+
+W = "/content/zaya"
+TAG = "b13171"
+BASE = f"https://github.com/ggml-org/llama.cpp/releases/download/{TAG}"
+GGUF = f"{W}/Zaya1.5-8B-Diffusion-Q4_K_M.gguf"
+os.makedirs(W, exist_ok=True)
+
+
+def ok(path, magic=None, minmb=5):
+    if not os.path.exists(path) or os.path.getsize(path) < minmb * 2**20:
+        return False
+    if magic:
+        with open(path, "rb") as f:
+            return f.read(len(magic)) == magic
+    return True
+
+
+def fetch(urls, dst, magic=None, minmb=5):
+    if ok(dst, magic, minmb):
+        print(f"  ✓ 已有 {os.path.basename(dst)} ({os.path.getsize(dst)/2**20:.0f} MB)", flush=True)
+        return True
+    if os.path.exists(dst):
+        os.remove(dst)
+    for i, u in enumerate(urls, 1):
+        print(f"  下载 {os.path.basename(dst)} [源 {i}/{len(urls)}]", flush=True)
+        subprocess.run(["curl", "-L", "--retry", "2", "--retry-delay", "2", "-sS",
+                        "--max-time", "2400", "-o", dst, u])
+        if ok(dst, magic, minmb):
+            print(f"    ✓ {os.path.getsize(dst)/2**20:.0f} MB", flush=True)
+            return True
+        got = os.path.getsize(dst)/2**20 if os.path.exists(dst) else 0
+        print(f"    ✗ {got:.0f} MB", flush=True)
+        if os.path.exists(dst):
+            os.remove(dst)
+    return False
+
+
+MIRRORS = ("https://ghproxy.net/", "https://gh-proxy.com/", "https://ghfast.top/")
+
+# ── 1) 二进制 ──────────────────────────────────────────────────
+print("\n[1] llama.cpp 预编译包（含 zaya1）", flush=True)
+tgz = f"{W}/llama-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz"
+u = f"{BASE}/llama-{TAG}-bin-ubuntu-cuda-12.8-x64.tar.gz"
+if not fetch([u] + [m + u for m in MIRRORS], tgz, b"\x1f\x8b"):
+    sys.exit("二进制下载失败")
+subprocess.run(["tar", "xzf", tgz, "-C", W], check=True)
+D = f"{W}/llama-{TAG}"
+
+# ── 2) 模型 ────────────────────────────────────────────────────
+print("\n[2] 模型 Q4_K_M", flush=True)
+mu = ("https://huggingface.co/Zyphra/ZAYA1.5-8B-Diffusion-GGUF/resolve/main/"
+      "Zaya1.5-8B-Diffusion-Q4_K_M.gguf")
+if not fetch([mu], GGUF, b"GGUF", minmb=1000):
+    sys.exit("模型下载失败")
+
+# ── 3) GPU 诊断 ────────────────────────────────────────────────
+print("\n[3] GPU 诊断", flush=True)
+syscuda = sorted(glob.glob("/usr/local/cuda*/lib64") + glob.glob("/usr/local/cuda*/targets/*/lib"))
+print("  系统 CUDA 目录:", syscuda[:3] or "无", flush=True)
+cuda_so = [f for f in os.listdir(D) if "cuda" in f.lower() and f.endswith(".so")]
+print("  包内 CUDA 后端:", cuda_so or "❌ 无", flush=True)
+
+env = dict(os.environ)
+env["LD_LIBRARY_PATH"] = ":".join([D] + syscuda)
+
+def gpu_used():
+    r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                       capture_output=True, text=True)
+    try:
+        return int(r.stdout.strip().splitlines()[0])
+    except Exception:
+        return -1
+
+print("\n[4] 起服务看显存", flush=True)
+subprocess.run(["pkill", "-f", "llama-server"], capture_output=True)
+time.sleep(1)
+logp = f"{W}/boot.log"
+log = open(logp, "wb")
+p = subprocess.Popen([f"{D}/llama-server", "-m", GGUF, "-ngl", "99", "-c", "2048",
+                      "--port", "8899", "--no-warmup"],
+                     env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+for i in range(40):
+    time.sleep(3)
+    if gpu_used() > 500:
+        break
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8899/health", timeout=2) as h:
+            if h.status == 200 and i > 3:
+                break
+    except Exception:
+        pass
+used = gpu_used()
+print(f"  显存占用: {used} MiB", flush=True)
+
+if used <= 500:
+    txt = open(logp, errors="ignore").read()
+    print("  ❌ 没用 GPU。日志关键行：", flush=True)
+    for l in [x for x in txt.splitlines() if any(k in x.lower() for k in
+              ("cuda", "backend", "device", "error", "fail", "offload"))][:12]:
+        print("   ", l[:150], flush=True)
+    print("\n  需要从源码编译。见 docs/RESEARCH.md 的「编译方案」。", flush=True)
+    sys.exit(0)
+
+print("\n[5] 测速", flush=True)
+for _ in range(60):
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8899/health", timeout=2) as h:
+            if h.status == 200:
+                break
+    except Exception:
+        time.sleep(2)
+
+body = json.dumps({"messages": [{"role": "user",
+                                 "content": "Write a Python function that checks whether a number is prime."}],
+                   "max_tokens": 256, "temperature": 0.6, "top_p": 0.95,
+                   "chat_template_kwargs": {"enable_thinking": False}}).encode()
+t0 = time.time()
+rq = urllib.request.Request("http://127.0.0.1:8899/v1/chat/completions", data=body,
+                            headers={"Content-Type": "application/json"})
+with urllib.request.urlopen(rq, timeout=1200) as h:
+    j = json.loads(h.read())
+tm = j.get("timings") or {}
+txt = (j["choices"][0]["message"]["content"] or "")
+print(f"  生成 {tm.get('predicted_n')} tok / {tm.get('predicted_ms',0)/1000:.1f}s "
+      f"→ **{tm.get('predicted_per_second',0):.1f} tok/s**", flush=True)
+print(f"  墙钟 {time.time()-t0:.1f}s | 输出 {len(txt)} 字符", flush=True)
+print("  HEAD:", txt[:200].replace("\n", " "), flush=True)
+print("\nBRINGUP_DONE", flush=True)

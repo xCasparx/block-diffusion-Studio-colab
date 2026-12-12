@@ -27,20 +27,35 @@ def _tok(name):
     return os.path.join(TOKDIR, f"{name}.json")
 
 
-def _email(tok_path):
-    """从 id_token 里解出邮箱（不联网）。"""
+def _info(tok_path):
+    """从 token 里取可用信息。
+
+    注意：colab CLI 存的是 access_token/refresh_token，没有 id_token，
+    所以拿不到邮箱。账号身份由本地 labels.json 维护（不入库）。
+    """
     try:
         d = json.load(open(tok_path))
-        it = d.get("id_token")
-        if not it:
-            return "?"
-        import base64
-        body = it.split(".")[1]
-        body += "=" * (-len(body) % 4)
-        j = json.loads(base64.urlsafe_b64decode(body))
-        return j.get("email", "?")
+        exp = (d.get("expiry") or "")[:16]
+        acc = d.get("account") or ""
+        return acc, exp
     except Exception:
-        return "?"
+        return "", ""
+
+
+def _label(name):
+    """本地别名（只存本机，不进仓库）。"""
+    p = os.path.join(TOKDIR, "labels.json")
+    try:
+        return json.load(open(p)).get(name, "")
+    except Exception:
+        return ""
+
+
+def _email(tok_path):
+    """兼容旧接口：返回别名或 account 字段。"""
+    name = os.path.basename(tok_path)[:-5]
+    acc, _ = _info(tok_path)
+    return _label(name) or acc or "?"
 
 
 def cmd_list():
@@ -49,12 +64,14 @@ def cmd_list():
     if not names:
         print("还没有存任何账号。用 login <name> 登录。")
         return
-    cur = _email(TOKFILE) if os.path.exists(TOKFILE) else "?"
-    print(f"{'账号':<12}{'邮箱':<34}{'当前'}")
-    print("-" * 60)
+    cur_acc, _ = _info(TOKFILE) if os.path.exists(TOKFILE) else ("", "")
+    print(f"{'账号':<10}{'别名':<20}{'过期':<18}{'当前'}")
+    print("-" * 62)
     for n in names:
-        e = _email(_tok(n))
-        print(f"{n:<12}{e:<34}{'← 在用' if e == cur else ''}")
+        acc, exp = _info(_tok(n))
+        lab = _label(n)
+        same = (acc and acc == cur_acc) or (not acc and n == "acct1")
+        print(f"{n:<10}{lab:<20}{exp:<18}{'← 在用' if same else ''}")
 
 
 def cmd_save(name):

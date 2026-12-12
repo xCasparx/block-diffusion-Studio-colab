@@ -299,10 +299,7 @@ static std::string run_double(Engine & E) {
 
     llama_pos p = (llama_pos) toks.size();   // nt 在 p 位置，尚未 decode
     std::vector<llama_token> draft;          // 上一轮草稿
-    llama_pos draft_base = p + 1;            // 草稿从哪开始
-
-    while ((int) E.seq.size() < (int) toks.size() + g_n) {
-        // ── 主循环 ────────────────────────────────────────────────────
+    // ── 主循环 ────────────────────────────────────────────────────
     // 状态：E.seq 已提交 p 个 token；nt = 位置 p 的 token（已定，尚未 decode）
     //       draft = 位置 p+1..p+15 的草稿
     while ((int) E.seq.size() < (int) toks.size() + g_n) {

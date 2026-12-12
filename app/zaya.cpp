@@ -317,28 +317,29 @@ static std::string run_double(Engine & E) {
     llama_pos p = (llama_pos) toks.size();   // nt 在 p 位置，尚未 decode
     std::vector<llama_token> draft;          // 上一轮草稿
     // ── 主循环 ────────────────────────────────────────────────────
+    // CCA 递推记忆整个序列只有一个格，不能按位置截断（seq_rm 会清空状态）。
+    // 所以必须：快照 -> 试算 -> 回滚 -> 重新提交已接受的部分。
+    //
     // 状态：E.seq 已提交 p 个 token；nt = 位置 p 的 token（已定，尚未 decode）
     //       draft = 位置 p+1..p+15 的草稿
     while ((int) E.seq.size() < (int) toks.size() + g_n) {
 
-        // 1) 验证：把 [nt] + draft 一起因果解码
-        //    L[i] 预测位置 p+i+1
+        // A) 快照（此时记忆停在 p-1）
+        snapshot(E);
+
+        // B) 验证：[nt] + draft 一起因果解码，L[i] 预测位置 p+i+1
         std::vector<llama_token> ver;
         ver.push_back(nt);
         for (auto d : draft) ver.push_back(d);
         if ((int) ver.size() > VERIFY + 1) ver.resize(VERIFY + 1);
 
         double tv = now_ms();
-        if (g_verbose >= 2 && g_n_pass <= 2)
-            fprintf(stderr, "  [验证] ver.size=%zu p=%d nt=%d\n", ver.size(), (int) p, nt);
-        std::vector<char> wv(ver.size(), 1);   // 每个位置都要 logits
+        std::vector<char> wv(ver.size(), 1);
         decode_range(E, ver, p, true, wv);
         g_verify_ms += now_ms() - tv;
 
-        // L[i] 预测 p+i+1，所以 L[i] 对比 draft[i]
         int acc = 0;
-        for (size_t i = 0; i < draft.size(); ++i) {
-            if (i + 1 >= ver.size()) break;         // 超出验证窗口
+        for (size_t i = 0; i < draft.size() && i + 1 < ver.size(); ++i) {
             llama_token pred = argmax_at(E, (int) i);
             if (g_verbose >= 2 && g_n_pass <= 3 && i < 4) {
                 fprintf(stderr, "  比对[%zu]: 预测=%d 草稿=%d %s\n",
@@ -350,7 +351,21 @@ static std::string run_double(Engine & E) {
         g_n_pass++;
         g_n_accept += acc;
 
-        // 2) 提交 nt 和 acc 个被接受的草稿
+        // 下一个 nt：模型在拒绝点的预测（必须在 restore 前取，logits 还在）
+        llama_token nt_next = (acc < (int) ver.size()) ? argmax_at(E, acc) : nt;
+
+        // C) 部分接受 -> 回滚，只把已接受的部分重新提交（推进记忆）
+        //    全接受 -> 验证那次已经把记忆推到 p+acc，不用重做
+        if (acc < (int) draft.size()) {
+            restore(E);
+            std::vector<llama_token> commit;
+            commit.push_back(nt);
+            for (int i = 0; i < acc; ++i) commit.push_back(draft[i]);
+            std::vector<char> wc(commit.size(), 0);
+            wc.back() = 1;
+            decode_range(E, commit, p, true, wc);
+        }
+
         auto emit = [&](llama_token t) {
             E.seq.push_back(t);
             char buf[256];
@@ -361,35 +376,18 @@ static std::string run_double(Engine & E) {
         };
         emit(nt);
         for (int i = 0; i < acc; ++i) emit(draft[i]);
-
-        // 关键：验证时把 [nt]+draft 全解码了，未接受的草稿 KV 必须丢掉，
-        // 否则递推记忆里留下位置断档，下一次 decode 会 rc=-1。
-        llama_memory_seq_rm(E.mem, 0, p + acc + 1, -1);
-        p += 1 + acc;                     // nt 占 1 个位置 + acc 个草稿
+        p += 1 + acc;
+        nt = nt_next;
 
         if ((int) E.seq.size() >= (int) toks.size() + g_n) break;
 
-        // 3) 下一个 nt：**必须用模型在拒绝点的预测**，不能用被拒的草稿。
-        //    L[acc] 预测位置 p（因为已提交到 p-1）
-        // 验证那次 decode 已经给了 ver 里每个位置的 logits，
-        // argmax_at(acc) 就是「位置 p」的预测（acc 个草稿被接受后）。
-        // 只有 acc 真的超出 ver 范围才需要再 decode —— 而那时位置已被占，必须避免。
-        if (acc < (int) ver.size()) {
-            nt = argmax_at(E, acc);
-        } else {
-            std::vector<llama_token> last = { E.seq.back() };
-            std::vector<char> wl2 = { 1 };
-            decode_range(E, last, p, true, wl2);
-            nt = argmax_at(E, 0);
-        }
-
-        // 4) 草拟：位置 p+1..p+15（p 已被 nt 占）
+        // D) 草拟：位置 p..p+15（nt 尚未 decode，所以从 p 开始）
+        //    draft[0] 是位置 p 的猜测（= nt 的位置），我们保留模型的 nt，
+        //    只用 draft[1..] 作为 p+1.. 的草稿。
         snapshot(E);
         double td = now_ms();
         std::vector<llama_token> masks(BLOCK, MASK_ID);
         std::vector<char> wm(BLOCK, 1);
-        // nt 尚未 decode，所以 mask 从 p 开始；draft[0] 是位置 p 的猜测（= nt 的位置），
-        // 我们保留模型的 nt，只用 draft[1..] 作为 p+1.. 的草稿。
         decode_range(E, masks, p, g_draft_causal != 0, wm);
         g_draft_ms += now_ms() - td;
 
@@ -410,9 +408,7 @@ static std::string run_double(Engine & E) {
             fprintf(stderr, "\n");
         }
 
-        // 回滚：丢掉 mask 位的 KV 和双向污染的递推状态
-        llama_memory_seq_rm(E.mem, 0, p, -1);
-        restore(E);
+        restore(E);          // 丢掉 mask 位的污染（递推记忆只能整体回滚）
         draft = newdraft;
     }
     return out;

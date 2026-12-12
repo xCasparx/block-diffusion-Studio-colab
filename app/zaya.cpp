@@ -143,6 +143,11 @@ static bool decode_range(Engine & E, const std::vector<llama_token> & toks,
         E.batch.seq_id[i][0] = 0;
         E.batch.logits[i]    = (want_logits.empty() || want_logits[i]) ? 1 : 0;
     }
+    if (g_verbose >= 3) {
+        fprintf(stderr, "  [batch] n=%d tok0=%d pos0=%d nseq=%d seq0=%d log0=%d\n",
+                E.batch.n_tokens, E.batch.token[0], E.batch.pos[0],
+                E.batch.n_seq_id[0], E.batch.seq_id[0][0], E.batch.logits[0]);
+    }
     int rc = llama_decode(E.ctx, E.batch);
     if (rc != 0 && g_verbose >= 1) {
         fprintf(stderr, "[zaya] ❌ decode 失败 rc=%d (n_tokens=%d pos0=%d causal=%d)\n",

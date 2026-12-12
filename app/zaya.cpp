@@ -367,13 +367,15 @@ static std::string run_double(Engine & E) {
 
         // 3) 下一个 nt：**必须用模型在拒绝点的预测**，不能用被拒的草稿。
         //    L[acc] 预测位置 p（因为已提交到 p-1）
-        if (acc < (int) draft.size() && acc + 1 < (int) ver.size()) {
+        // 验证那次 decode 已经给了 ver 里每个位置的 logits，
+        // argmax_at(acc) 就是「位置 p」的预测（acc 个草稿被接受后）。
+        // 只有 acc 真的超出 ver 范围才需要再 decode —— 而那时位置已被占，必须避免。
+        if (acc < (int) ver.size()) {
             nt = argmax_at(E, acc);
         } else {
-            // 全部接受（或验证窗口用尽）：再 decode 一个 token 拿预测
             std::vector<llama_token> last = { E.seq.back() };
             std::vector<char> wl2 = { 1 };
-            decode_range(E, last, p - 1, true, wl2);
+            decode_range(E, last, p, true, wl2);
             nt = argmax_at(E, 0);
         }
 

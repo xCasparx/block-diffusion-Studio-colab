@@ -50,6 +50,7 @@ static int   g_stream    = 0;
 static float g_temp      = 0.6f;
 static float g_topp      = 0.95f;
 static int   g_verbose   = 1;
+static int   g_draft_causal = 0;   // 1=草稿也用因果注意力（对照实验）
 static std::string g_backend_dir;   // 后端 .so 所在目录（--backend-dir 或 ZAYA_BACKEND_DIR）
 
 // ── 计时 ──────────────────────────────────────────────────────────────
@@ -363,7 +364,7 @@ static std::string run_double(Engine & E) {
         double td = now_ms();
         std::vector<llama_token> masks(BLOCK, MASK_ID);
         std::vector<char> wm(BLOCK, 1);
-        decode_range(E, masks, p + 1, false, wm);     // causal=false -> 块内双向
+        decode_range(E, masks, p + 1, g_draft_causal != 0, wm);   // 默认双向，可切换做对照
         g_draft_ms += now_ms() - td;
 
         std::vector<llama_token> newdraft;
@@ -412,6 +413,7 @@ int main(int argc, char ** argv) {
             g_mode = (m == "ar") ? 1 : (m == "single") ? 2 : 0;
         }
         else if (a == "--verbose") g_verbose = std::stoi(next());
+        else if (a == "--draft-causal") g_draft_causal = 1;
         else if (a == "--backend-dir") g_backend_dir = next();
         else if (a == "-h" || a == "--help") { usage(); return 0; }
     }

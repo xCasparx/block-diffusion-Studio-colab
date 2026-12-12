@@ -100,11 +100,13 @@ print("  ✓ 45KB 产物就绪" if os.path.getsize(OUT) > 10000 else "  ? 产物
 
 # ── 5) 测两种模式
 P = "Write a Python function that checks whether a number is prime."
-for mode in ("ar", "double"):
+for mode in ("double", "double-causal"):
     print(f"\n[5] 模式 {mode}", flush=True)
     t0 = time.time()
-    r = subprocess.run([OUT, "-m", GGUF, "-p", P, "-n", "24", "--mode", mode, "-c", "2048",
-                        "--backend-dir", D, "--verbose", "2"],
+    extra = ["--draft-causal"] if mode == "double-causal" else []
+    m2 = "double" if mode.startswith("double") else mode
+    r = subprocess.run([OUT, "-m", GGUF, "-p", P, "-n", "24", "--mode", m2, "-c", "2048",
+                        "--backend-dir", D, "--verbose", "2"] + extra,
                        env=env, capture_output=True, text=True, timeout=1800)
     # 只打印我们自己的统计行
     for l in (r.stderr or "").splitlines():

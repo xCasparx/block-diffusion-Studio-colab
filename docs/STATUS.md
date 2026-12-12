@@ -153,3 +153,69 @@ python3 tools/colab_acct.py rotate     # 自动挑有额度的
 3. 或者递推记忆要求 `llama_memory_seq_rm` 在每次 decode 前调用
 
 **对照组结论：`--draft-causal` 开关没有区别 —— 因为 decode 根本没跑，不是注意力模式的问题。**
+
+## 2026-12-13 01:45 —— 定位到 CCA 递推记忆的结构性限制
+
+### 已修的三个 bug（都是真 bug）
+
+| # | bug | 症状 |
+| ---: | --- | --- |
+| 1 | 草稿被拒仍提交被拒的草稿 | 违反投机解码铁律，永远在提交垃圾 |
+| 2 | 草稿起点错位（p vs p+1） | 位置对不上 |
+| 3 | 草稿为空时兜底分支**重复 decode 同一位置** | `rc=-1`，日志里能看到同一个 pos 20 被解两次 |
+
+修完 3 后草稿质量明显变好：
+```
+第1轮草稿: 818[The] 2430[ user] 8150[ wants] 215401[isPrime] ...
+```
+前 4 个都合理。
+
+### 卡在：CCA 递推记忆不能按位置截断
+
+**现象：**
+```
+❌ decode 失败 rc=-1 (n_tokens=16 pos0=22 causal=0)
+```
+
+**原因链：**
+
+1. ZAYA 的 40 层全是 CCA，llama.cpp 用 `llama_memory_recurrent` 实现
+2. **递推记忆整个序列只有一个「格」**（`pos_min == pos_max == 19`，实测确认），
+   它保存的是压缩后的历史，**不是按位置索引的 KV**
+3. 所以我原来的做法「验证时把 [nt]+draft 全解码，再 `seq_rm` 掉未接受的部分」**根本不可行** ——
+   `seq_rm(22, -1)` 会把唯一那个格删掉，序列状态整个清空
+4. 之后在 22 解码就 `rc=-1`（找不到槽位）
+
+### 正确的做法（下次直接照这个写）
+
+**递推记忆必须「快照 → 试算 → 回滚 → 重新提交」：**
+
+```
+loop:
+  snapshot()                          // 状态在 p-1
+  decode([nt]+draft, at p, causal)    // 验证
+  acc = 最长匹配前缀
+  nt_next = argmax_at(acc)            // logits 在 restore 后仍在
+  restore()                           // 回滚到 p-1（唯一正确的截断方式）
+  decode([nt]+draft[0..acc-1], at p, causal)   // 正式提交，推进记忆
+  p = p0 + 1 + acc
+  nt = nt_next
+  snapshot()
+  decode(16 masks, at p, causal=false)   // 草拟
+  draft = argmax(1..15)                  // 跳过 index 0（那是 nt 的位置）
+  restore()
+```
+
+**代价：每轮 3 次前向（验证 + 提交 + 草拟）+ 2 次快照。**
+**这基本上抵消了投机解码的收益 —— 和 Clover 的结论一致：刷新/回滚是结构性成本。**
+
+**所以真正的判断可能是：ZAYA 的 BD 在 T4 上不划算。**
+**但先把这个正确版本写出来实测，再下结论。**
+
+### 实测数字（AR，可信）
+
+| 项 | 值 |
+| --- | --- |
+| prefill（20 token） | 480ms |
+| 稳态单 token | **2ms → 约 500 tok/s** |
+| 输出质量 | 正常、连贯 |

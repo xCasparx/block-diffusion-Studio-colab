@@ -1,0 +1,34 @@
+{
+  "_comment": "模型清单。加新模型就在 models 里加一条，adapter 指向 adapters/__init__.py 的 REGISTRY。",
+  "models": [
+    {
+      "id": "zaya",
+      "adapter": "zaya",
+      "name": "ZAYA1.5-8B-Diffusion",
+      "note": "自投机：一步填 16 个 mask 位，因果注意力验证",
+      "bin": "/content/zaya/zaya-bd",
+      "bin_dir": "/content/zaya/llama-b13171",
+      "gguf": "/content/zaya/Zaya1.5-8B-Diffusion-Q4_K_M.gguf",
+      "backend_dir": "/content/zaya/llama-b13171",
+      "ld_library_path": [
+        "/usr/local/lib/python3.13/dist-packages/nvidia/cuda_runtime/lib",
+        "/usr/local/lib/python3.13/dist-packages/nvidia/cublas/lib",
+        "/usr/lib64-nvidia",
+        "/usr/local/cuda-13.0/lib64"
+      ],
+      "mode": "double",
+      "ctx": 2048
+    },
+    {
+      "id": "clover",
+      "adapter": "clover",
+      "name": "Clover-35B-A3B",
+      "note": "区块扩散：每块反复去噪（需要 bd.cpp 加 --stream-steps）",
+      "bin": "/content/bd",
+      "bin_dir": "/content/cs2/build/bin",
+      "gguf": "/content/models/clover.gguf",
+      "block": 8,
+      "enabled": false
+    }
+  ]
+}

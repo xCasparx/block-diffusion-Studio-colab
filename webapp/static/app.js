@@ -1,31 +1,40 @@
-// ZAYA 草稿可视化前端
+// 擴散模型工作室 —— 通用前端
 //
-// 事件（SSE）：
-//   start  {mode,n}
-//   tok    {x}                     —— 单个 token（AR 模式或首个 token）
-//   round  {p,acc,d:[{x,a}],stat}  —— 一轮草稿：d[0] 是 nt，后面是草稿；a=1 表示被接受
-//   done   {rc,sec,tokens,rounds,accept,draft,rate}
+// 只认事件协议，不认模型：
+//   meta   {model,kind,block,unit,note}
+//   step   {i,cands:[{x,state,score?}]}
+//   commit {x}
+//   stats  {tok_s,accept_rate,steps,acc,draft}
+//   done   {...}
 //   error  {msg}
 
 const $ = (id) => document.getElementById(id);
 const out = $('out');
-const lane = $('lane');
+const stepsEl = $('steps');
 const form = $('form');
 const btn = $('go');
 const statusEl = $('status');
 
 let es = null;
-let committed = 0;      // 已写入的 token 数
-let freshSpan = null;   // 当前正在闪烁的 span
+let modelInfo = null;
+let committed = 0;
+let freshSpan = null;
+
+const KIND_LABEL = {
+  speculative: '自投機',
+  'block-diffusion': '區塊擴散',
+  'masked-diffusion': '掩碼擴散',
+  ar: '自回歸',
+};
 
 function setStat(id, v) { $(id).textContent = v; }
 
-function clearOutput() {
+function reset() {
   out.innerHTML = '';
-  lane.innerHTML = '';
+  stepsEl.innerHTML = '';
   committed = 0;
   freshSpan = null;
-  ['s-toks', 's-rate', 's-rounds', 's-ad'].forEach((k) => setStat(k, '–'));
+  ['s-toks', 's-rate', 's-steps', 's-ad'].forEach((k) => setStat(k, '–'));
 }
 
 function appendText(txt) {
@@ -40,82 +49,142 @@ function appendText(txt) {
   out.scrollTop = out.scrollHeight;
 }
 
-function renderRound(ev) {
-  const drafts = ev.d || [];
-  lane.innerHTML = '';
+function renderStep(ev) {
+  const row = document.createElement('div');
+  row.className = 'step';
 
-  // d[0] 是 nt（模型自己的 token），一定被接受
-  drafts.forEach((d, i) => {
+  const head = document.createElement('div');
+  head.className = 'step-head';
+  const cands = ev.cands || [];
+  const acc = cands.filter((c) => c.state === 'accept').length;
+  head.innerHTML =
+    `<span class="idx">#${ev.i}</span>` +
+    `<span class="ratio">${acc}/${cands.length}</span>`;
+  row.appendChild(head);
+
+  const body = document.createElement('div');
+  body.className = 'step-body';
+  cands.forEach((c) => {
     const chip = document.createElement('span');
-    const ok = i === 0 || d.a === 1;
-    chip.className = 'chip ' + (ok ? 'ok' : 'bad');
-    const mark = document.createElement('span');
-    mark.className = 'mark';
-    mark.textContent = ok ? '✓' : '✗';
-    const label = document.createElement('span');
-    label.textContent = d.x === '' ? '·' : d.x;
-    chip.append(mark, label);
-    lane.appendChild(chip);
-    // 被丢弃的淡出（保留痕迹）
-    if (!ok) setTimeout(() => chip.classList.add('fading'), 380);
+    const ok = c.state === 'accept';
+    chip.className = 'chip ' + (ok ? 'ok' : c.state === 'pending' ? 'pend' : 'bad');
+    if (c.x === '' || c.x === '\n') {
+      chip.classList.add('empty');
+      chip.textContent = c.x === '\n' ? '⏎' : '·';
+    } else {
+      chip.textContent = c.x;
+    }
+    if (c.score != null) {
+      const s = document.createElement('i');
+      s.className = 'score';
+      s.textContent = (c.score * 100).toFixed(0);
+      chip.appendChild(s);
+    }
+    body.appendChild(chip);
+    if (!ok && c.state !== 'pending') {
+      setTimeout(() => chip.classList.add('fading'), 500);
+    }
   });
+  row.appendChild(body);
 
-  // 被接受的部分写进正文
-  const accepted = drafts.slice(0, Math.max(1, ev.acc + 1)).map((d) => d.x).join('');
-  appendText(accepted);
+  stepsEl.appendChild(row);
+  stepsEl.scrollTop = stepsEl.scrollHeight;
 
-  const s = ev.stat || {};
-  if (s.tok_s != null) setStat('s-toks', s.tok_s.toFixed(1));
-  if (s.rate != null) setStat('s-rate', s.rate.toFixed(1));
-  if (s.rounds != null) setStat('s-rounds', s.rounds);
-  if (s.acc != null) setStat('s-ad', `${s.acc}/${s.draft}`);
+  // 太长了就丢掉最老的（保留最近 60 步）
+  while (stepsEl.children.length > 60) stepsEl.removeChild(stepsEl.firstChild);
 }
 
-function generate(prompt, n, mode) {
+function applyMeta(m) {
+  modelInfo = m;
+  $('kind').textContent = KIND_LABEL[m.kind] || m.kind || '';
+  $('l-steps').textContent = m.kind === 'block-diffusion' ? '去噪步' : '步數';
+  $('steps-hint').textContent = m.note
+    || `每一步並行提出若干候選，綠=採納、灰=丟棄`;
+  const isSpec = m.kind === 'speculative';
+  $('stat-rate').style.display = isSpec ? '' : 'none';
+  $('stat-ad').style.display = isSpec ? '' : 'none';
+}
+
+function generate(prompt, n, model) {
   if (es) { es.close(); es = null; }
-  clearOutput();
+  reset();
   btn.disabled = true;
   statusEl.textContent = '生成中…';
 
-  const url = `/api/gen?prompt=${encodeURIComponent(prompt)}&n=${n}&mode=${mode}`;
-  es = new EventSource(url);
+  es = new EventSource(
+    `/api/gen?model=${encodeURIComponent(model)}&prompt=${encodeURIComponent(prompt)}&n=${n}`
+  );
 
-  es.addEventListener('start', () => {
-    statusEl.textContent = mode === 'ar' ? '纯自回归' : '投机解码';
-  });
+  es.addEventListener('meta', (e) => applyMeta(JSON.parse(e.data)));
 
-  es.addEventListener('tok', (e) => {
-    appendText(JSON.parse(e.data).x);
-  });
+  es.addEventListener('commit', (e) => appendText(JSON.parse(e.data).x));
 
-  es.addEventListener('round', (e) => {
-    renderRound(JSON.parse(e.data));
+  es.addEventListener('step', (e) => renderStep(JSON.parse(e.data)));
+
+  es.addEventListener('stats', (e) => {
+    const s = JSON.parse(e.data);
+    if (s.tok_s != null) setStat('s-toks', s.tok_s.toFixed(1));
+    if (s.accept_rate != null) setStat('s-rate', s.accept_rate.toFixed(1));
+    if (s.steps != null) setStat('s-steps', s.steps);
+    if (s.acc != null && s.draft != null) setStat('s-ad', `${s.acc}/${s.draft}`);
   });
 
   es.addEventListener('error', (e) => {
-    let msg = '连接中断';
+    let msg = '連接中斷';
     try { msg = JSON.parse(e.data).msg || msg; } catch (_) {}
     statusEl.textContent = '⚠ ' + msg;
-    es.close(); es = null;
+    if (es) { es.close(); es = null; }
     btn.disabled = false;
   });
 
   es.addEventListener('done', (e) => {
     const d = JSON.parse(e.data);
     statusEl.textContent =
-      `完成 · ${d.tokens} tok / ${d.sec}s · ${d.rounds} 轮 · 接受 ${d.rate}%`;
-    if (d.tokens && d.sec) setStat('s-toks', (d.tokens / d.sec).toFixed(1));
-    es.close(); es = null;
+      `完成 · ${d.tokens} tok / ${d.sec}s · ${d.steps || 0} 步` +
+      (d.accept_rate != null ? ` · 接受 ${d.accept_rate}%` : '');
+    if (d.tok_s != null) setStat('s-toks', d.tok_s.toFixed(1));
+    if (d.accept_rate != null) setStat('s-rate', d.accept_rate.toFixed(1));
+    if (d.steps != null) setStat('s-steps', d.steps);
+    if (es) { es.close(); es = null; }
     btn.disabled = false;
   });
+}
+
+async function loadModels() {
+  try {
+    const r = await fetch('/api/models');
+    const data = await r.json();
+    const sel = $('model');
+    sel.innerHTML = '';
+    data.models.forEach((m) => {
+      const o = document.createElement('option');
+      o.value = m.id;
+      o.textContent = m.name;
+      sel.appendChild(o);
+    });
+    if (data.models.length) applyMeta(data.models[0]);
+  } catch (e) {
+    statusEl.textContent = '⚠ 取模型清單失敗';
+  }
 }
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const p = $('prompt').value.trim();
   if (!p) { $('prompt').focus(); return; }
-  generate(p, parseInt($('n').value, 10) || 160, $('mode').value);
+  generate(p, parseInt($('n').value, 10) || 160, $('model').value);
 });
 
-$('prompt').value =
-  'Write a Python function that checks whether a number is prime.';
+$('model').addEventListener('change', () => {
+  const opt = $('model').selectedOptions[0];
+  if (opt) {
+    // 从清单里找回 meta
+    fetch('/api/models').then((r) => r.json()).then((d) => {
+      const m = d.models.find((x) => x.id === opt.value);
+      if (m) applyMeta(m);
+    });
+  }
+});
+
+$('prompt').value = 'Write a Python function that checks whether a number is prime.';
+loadModels();

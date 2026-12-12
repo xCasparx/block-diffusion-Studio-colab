@@ -1,0 +1,102 @@
+"""Clover-35B 适配器 —— 区块扩散（block diffusion），作为「块扩散」类模型的模板。
+
+⚠️ 这个适配器是**接口模板**，还没接真引擎。
+   要跑通，需要给 `bd.cpp` 加一个 `--stream-steps` 输出，让它每步吐一行 JSON：
+
+       {"step":3,"cands":[{"x":"def","s":0.91,"state":"accept"}, ...]}
+       {"block_done":1,"text":"def is_prime(n):","tokens":2}
+
+   现在 bd.cpp 的 `--stream` 只在每块定稿后吐一行，看不到块内的去噪过程。
+   块内过程恰恰是这个工作室最该展示的东西。
+
+## 块扩散和自投机的区别（前端要能体现）
+
+| | 自投机 ZAYA | 块扩散 Clover |
+| --- | --- | --- |
+| 一步做什么 | 16 个 mask 位并行猜 | 一个块内的 mask 位反复精修 |
+| 步数 | 每步定稿 1~16 个 token | 一个块要好几步才定稿 |
+| 关键指标 | 接受率 | 每块步数、联合置信度 |
+| 可视化重点 | 哪些草稿被接受 | 同一个位置在几步之间怎么变 |
+
+所以前端对 block-diffusion 要显示「位置 × 步数」的网格，而不是一行 chip。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import time
+from typing import Iterator
+
+from .base import Adapter
+
+
+class CloverAdapter(Adapter):
+    kind = "block-diffusion"
+    unit = "去噪步"
+    block = 8
+    note = "每个块反复去噪，按置信度从高到低逐步定稿"
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        self.id = cfg.get("id", "clover")
+        self.name = cfg.get("name", "Clover-35B-A3B")
+
+    def _env(self):
+        env = dict(os.environ)
+        parts = [self.cfg.get("bin_dir", "")] + [p for p in self.cfg.get("ld_library_path", []) if p]
+        cur = env.get("LD_LIBRARY_PATH", "")
+        env["LD_LIBRARY_PATH"] = ":".join([p for p in parts if p] + ([cur] if cur else []))
+        return env
+
+    def generate(self, prompt: str, n: int) -> Iterator[dict]:
+        self.start_clock()
+        yield self.meta_event()
+
+        cmd = [
+            self.cfg["bin"],
+            "-m", self.cfg["gguf"],
+            "-p", prompt,
+            "-n", str(n),
+            "--block", str(self.cfg.get("block", 8)),
+            "--stream-steps",           # ← 需要 bd.cpp 支持
+        ]
+
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, bufsize=1, env=self._env())
+        except Exception as e:
+            yield {"t": "error", "msg": f"启动失败：{e}"}
+            return
+
+        n_tok = 0
+        n_step = 0
+        for line in proc.stdout:
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except Exception:
+                continue
+
+            if "cands" in ev:
+                n_step += 1
+                yield {"t": "step", "i": n_step,
+                       "cands": [{"x": c.get("x", ""),
+                                  "state": c.get("state", "pending"),
+                                  "score": c.get("s")}
+                                 for c in ev["cands"]]}
+            if "block_done" in ev:
+                for piece in ev.get("pieces", []):
+                    n_tok += 1
+                    yield {"t": "commit", "x": piece}
+
+        rc = proc.wait()
+        if rc != 0:
+            yield {"t": "error", "msg": f"引擎退出码 {rc}"}
+
+        el = max(time.time() - self._t0, 1e-6)
+        yield {"t": "done", "tokens": n_tok, "sec": round(el, 2),
+               "steps": n_step, "tok_s": round(n_tok / el, 1)}

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ZAYA 草稿可視化</title>
+<title>擴散模型工作室</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -11,34 +11,40 @@
 <header>
   <div class="brand">
     <span class="dot"></span>
-    <h1>ZAYA <em>草稿可視化</em></h1>
+    <h1>擴散模型<em>工作室</em></h1>
   </div>
+
+  <div class="picker">
+    <select id="model" title="选择模型"></select>
+    <span class="kind" id="kind"></span>
+  </div>
+
   <div class="stats">
     <div class="stat"><label>速度</label><b id="s-toks">–</b><i>tok/s</i></div>
-    <div class="stat"><label>接受率</label><b id="s-rate">–</b><i>%</i></div>
-    <div class="stat"><label>轮数</label><b id="s-rounds">–</b></div>
-    <div class="stat"><label>接受/草稿</label><b id="s-ad">–</b></div>
+    <div class="stat" id="stat-rate"><label>接受率</label><b id="s-rate">–</b><i>%</i></div>
+    <div class="stat"><label id="l-steps">步數</label><b id="s-steps">–</b></div>
+    <div class="stat" id="stat-ad"><label>接受/草稿</label><b id="s-ad">–</b></div>
   </div>
 </header>
 
 <main>
-  <section class="panel">
+  <section class="panel out-panel">
     <div class="panel-head">
-      <h2>输出</h2>
-      <span class="hint" id="status">就绪</span>
+      <h2>輸出</h2>
+      <span class="hint" id="status">就緒</span>
     </div>
     <div class="out" id="out">
-      <span class="placeholder">在上面输入提示词，按 生成</span>
+      <span class="placeholder">輸入提示詞，按「生成」</span>
     </div>
   </section>
 
-  <section class="panel draft-panel">
+  <section class="panel steps-panel">
     <div class="panel-head">
-      <h2>本轮草稿</h2>
-      <span class="hint">✓ 接受 · ✗ 丢弃</span>
+      <h2>步驟時間線</h2>
+      <span class="hint" id="steps-hint">每一步並行提出若干候選，綠=採納、灰=丟棄</span>
     </div>
-    <div class="lane" id="lane">
-      <span class="placeholder">每轮会在这里显示 15 个草稿 token</span>
+    <div class="steps" id="steps">
+      <span class="placeholder">這裡會按時間順序列出每一步</span>
     </div>
   </section>
 </main>
@@ -47,10 +53,6 @@
   <form id="form">
     <input id="prompt" type="text" autocomplete="off"
            placeholder="Write a Python function that checks whether a number is prime.">
-    <select id="mode">
-      <option value="double">投机解码（草稿）</option>
-      <option value="ar">纯自回归</option>
-    </select>
     <input id="n" type="number" value="160" min="8" max="512" title="生成 token 数">
     <button id="go" type="submit">生成</button>
   </form>

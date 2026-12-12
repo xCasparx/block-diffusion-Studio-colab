@@ -1,44 +1,101 @@
-# 草稿可視化网页
+# 擴散模型工作室
 
-把 ZAYA 每轮的草稿 token 画出来：**✓ 绿色=被接受（写入正文）、✗ 淡出=被丢弃**。
+一個通用的**擴散/投機模型可視化工作台**。它不綁定任何模型 ——
+加新模型只要寫一個適配器，前端一行都不用改。
 
-## 跑起来
+## 它長什麼樣
 
-```bash
-# Colab 上（模型和二进制要先准备好，见 docs/COLAB-CLI.md）
-python3 webapp/server.py \
-  --port 8000 \
-  --model /content/zaya/Zaya1.5-8B-Diffusion-Q4_K_M.gguf \
-  --bin /content/zaya/zaya-bd \
-  --backend-dir /content/zaya/llama-b13171
+```
+┌──────────────────────────────────────────────────────────┐
+│ 擴散模型工作室   [ZAYA1.5-8B ▾] 自投機   9.3 tok/s 23.5% │
+├──────────────────────────────────────────────────────────┤
+│ 輸出                                                      │
+│ <think>                                                   │
+│ We need to write a Python function that checks ...        │
+├──────────────────────────────────────────────────────────┤
+│ 步驟時間線                                                │
+│ #9  2/8  [Python][function][that][checks]...              │
+│ #10 1/8  [that][checks][whether][a]...                    │
+└──────────────────────────────────────────────────────────┘
 ```
 
-打开 `http://127.0.0.1:8000`。
+**綠色 chip = 被採納（寫進正文），灰色淡出 = 被丟棄。**
+一眼就能看出模型這一步猜得準不準。
+
+## 跑起來
+
+```bash
+python3 webapp/server.py --port 8000
+# 換清單：--models path/to/models.json
+```
+
+## 加一個新模型（三步）
+
+### 1. 寫適配器 `adapters/你的模型.py`
+
+```python
+from .base import Adapter
+
+class MyAdapter(Adapter):
+    kind = "block-diffusion"   # speculative | block-diffusion | masked-diffusion | ar
+    unit = "去噪步"             # 前端顯示的單位
+    block = 8                   # 一步並行多少個候選
+    note = "一句話說明"
+
+    def generate(self, prompt, n):
+        self.start_clock()
+        yield self.meta_event()
+        # 起你的引擎，把它的輸出翻譯成通用事件
+        for step in engine(prompt, n):
+            yield {"t": "step", "i": step.i,
+                   "cands": [{"x": c.text, "state": c.state, "score": c.conf}
+                             for c in step.cands]}
+            for tok in step.committed:
+                yield {"t": "commit", "x": tok}
+        yield {"t": "done", "tokens": ..., "sec": self.elapsed()}
+```
+
+### 2. 註冊 `adapters/__init__.py`
+
+```python
+from .mine import MyAdapter
+REGISTRY = {..., "mine": MyAdapter}
+```
+
+### 3. 加進 `models.json`
+
+```json
+{"id": "mine", "adapter": "mine", "name": "顯示名",
+ "bin": "...", "gguf": "...", "enabled": true}
+```
+
+## 事件協議（前端只認這個）
+
+| 事件 | 欄位 | 說明 |
+| --- | --- | --- |
+| `meta` | `model, kind, block, unit, note` | 開頭一次 |
+| `step` | `i, cands:[{x, state, score?}]` | 一步 = 一次並行提候選 |
+| `commit` | `x` | 確定下來的 token |
+| `stats` | `tok_s, accept_rate, steps, acc, draft` | 實時統計（可選） |
+| `done` | `tokens, sec, steps, accept_rate, tok_s` | 結束 |
+| `error` | `msg` | 出錯 |
+
+`state` 取值：`accept`（綠）/ `reject`（灰淡出）/ `pending`（黃，去噪中）
+
+## 已支援
+
+| 模型 | 類型 | 狀態 |
+| --- | --- | --- |
+| ZAYA1.5-8B-Diffusion | 自投機 | ✅ 已接 |
+| Clover-35B-A3B | 區塊擴散 | ⚠️ 接口就緒，需要 `bd.cpp` 加 `--stream-steps` |
+
+**為什麼 Clover 還不能跑**：現在 `bd.cpp --stream` 只在每塊定稿後吐一行，
+看不到塊內的去噪過程。而塊內過程恰恰是塊擴散最該展示的東西
+（同一個位置在幾步之間怎麼從亂碼變成確定的 token）。
 
 ## 本地看界面（不需要模型）
 
 ```bash
-python3 /tmp/mockweb.py     # 假事件流，只验证 UI
-open http://127.0.0.1:8765
+python3 /tmp/mockstudio.py   # 假事件流
+open http://127.0.0.1:8766
 ```
-
-## 结构
-
-| 文件 | 作用 |
-| --- | --- |
-| `server.py` | 起 `zaya-bd` 子进程，把 JSON 事件转 SSE，托管静态页 |
-| `static/index.html` | 布局：输出区 + 草稿区 + 输入栏 |
-| `static/style.css` | 暗色主题 |
-| `static/app.js` | SSE 订阅、草稿 chip 渲染、统计 |
-
-## 事件协议
-
-`zaya-bd --stream` 每轮输出一行 JSON：
-
-```json
-{"t":"round","p":11,"acc":2,"d":[{"x":"\n","a":1},{"x":"The","a":0}, ...]}
-```
-
-- `d[0]` 是模型自己的 token（一定 `a=1`）
-- 后面 15 个是草稿，`a` 表示是否被接受
-- 前端把 `a=1` 的写进正文，`a=0` 的淡出留痕

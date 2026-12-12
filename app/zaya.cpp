@@ -302,84 +302,94 @@ static std::string run_double(Engine & E) {
     llama_pos draft_base = p + 1;            // 草稿从哪开始
 
     while ((int) E.seq.size() < (int) toks.size() + g_n) {
-        // ── 1) 验证：把 nt 和上一轮草稿一起因果解码 ────────────────
-        //    要验证 draft[0..k]，就把 [nt, draft[0..k-1]] 一起送进去
+        // ── 主循环 ────────────────────────────────────────────────────
+    // 状态：E.seq 已提交 p 个 token；nt = 位置 p 的 token（已定，尚未 decode）
+    //       draft = 位置 p+1..p+15 的草稿
+    while ((int) E.seq.size() < (int) toks.size() + g_n) {
+
+        // 1) 验证：把 [nt] + draft 一起因果解码
+        //    L[i] 预测位置 p+i+1
         std::vector<llama_token> ver;
         ver.push_back(nt);
-        for (size_t i = 0; i < draft.size(); ++i) ver.push_back(draft[i]);
-        // 只取前 VERIFY 个，避免超窗口
+        for (auto d : draft) ver.push_back(d);
         if ((int) ver.size() > VERIFY + 1) ver.resize(VERIFY + 1);
 
         double tv = now_ms();
-        std::vector<char> wv(ver.size(), 0);
-        for (size_t i = 0; i < ver.size(); ++i) wv[i] = 1;   // 每个位置都要 logits（要预测下一个）
+        std::vector<char> wv(ver.size(), 1);   // 每个位置都要 logits
         decode_range(E, ver, p, true, wv);
         g_verify_ms += now_ms() - tv;
 
-        // ver[i] 的 logits 预测 ver[i+1]
+        // L[i] 预测 p+i+1，所以 L[i] 对比 draft[i]
         int acc = 0;
-        for (size_t i = 0; i + 1 < ver.size(); ++i) {
+        for (size_t i = 0; i < draft.size(); ++i) {
+            if (i + 1 >= ver.size()) break;         // 超出验证窗口
             llama_token pred = argmax_at(E, (int) i);
             if (g_verbose >= 2 && g_n_pass <= 3 && i < 4) {
-                fprintf(stderr, "  比对[%zu]: 预测=%d 实际=%d %s\n",
-                        i, pred, ver[i + 1], pred == ver[i + 1] ? "✓" : "✗");
+                fprintf(stderr, "  比对[%zu]: 预测=%d 草稿=%d %s\n",
+                        i, pred, draft[i], pred == draft[i] ? "✓" : "✗");
             }
-            if (pred == ver[i + 1]) acc++;
+            if (pred == draft[i]) acc++;
             else break;
         }
         g_n_pass++;
         g_n_accept += acc;
 
-        // 提交被接受的草稿
-        llama_pos newp = p + 1 + acc;   // nt 已提交；再提交 acc 个草稿
-        for (int i = 0; i < acc; ++i) {
-            E.seq.push_back(draft[i]);
+        // 2) 提交 nt 和 acc 个被接受的草稿
+        auto emit = [&](llama_token t) {
+            E.seq.push_back(t);
             char buf[256];
-            int len = llama_token_to_piece(llama_model_get_vocab(E.model), draft[i],
+            int len = llama_token_to_piece(llama_model_get_vocab(E.model), t,
                                            buf, sizeof(buf), 0, false);
             if (len > 0) out.append(buf, len);
             if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
-        }
-        // nt 也算提交了
-        p = newp;
-        if (p >= (llama_pos) toks.size() + g_n) break;
+        };
+        emit(nt);
+        for (int i = 0; i < acc; ++i) emit(draft[i]);
+        p += 1 + acc;                     // nt 占 1 个位置 + acc 个草稿
 
-        // ── 2) 草拟：16 个 mask 位，双向 ────────────────────────────
+        if ((int) E.seq.size() >= (int) toks.size() + g_n) break;
+
+        // 3) 下一个 nt：**必须用模型在拒绝点的预测**，不能用被拒的草稿。
+        //    L[acc] 预测位置 p（因为已提交到 p-1）
+        if (acc < (int) draft.size() && acc + 1 < (int) ver.size()) {
+            nt = argmax_at(E, acc);
+        } else {
+            // 全部接受（或验证窗口用尽）：再 decode 一个 token 拿预测
+            std::vector<llama_token> last = { E.seq.back() };
+            std::vector<char> wl2 = { 1 };
+            decode_range(E, last, p - 1, true, wl2);
+            nt = argmax_at(E, 0);
+        }
+
+        // 4) 草拟：位置 p+1..p+15（p 已被 nt 占）
         snapshot(E);
         double td = now_ms();
         std::vector<llama_token> masks(BLOCK, MASK_ID);
         std::vector<char> wm(BLOCK, 1);
-        decode_range(E, masks, p, false, wm);          // causal = false -> 块内双向
+        decode_range(E, masks, p + 1, false, wm);     // causal=false -> 块内双向
         g_draft_ms += now_ms() - td;
 
         std::vector<llama_token> newdraft;
-        for (int i = 0; i < DRAFTS && i < BLOCK; ++i) {
-            newdraft.push_back(argmax_at(E, i));
-        }
+        for (int i = 0; i < DRAFTS && i < BLOCK; ++i) newdraft.push_back(argmax_at(E, i));
         g_n_draft += (long) newdraft.size();
+
         if (g_verbose >= 2 && g_n_pass <= 3) {
-            fprintf(stderr, "[zaya] 第%ld轮草稿(%zu个):", g_n_pass, newdraft.size());
+            fprintf(stderr, "[zaya] 第%ld轮草稿:", g_n_pass);
             for (size_t k = 0; k < newdraft.size() && k < 8; ++k) {
                 char b2[64];
                 int l2 = llama_token_to_piece(llama_model_get_vocab(E.model),
                                               newdraft[k], b2, sizeof(b2), 0, false);
-                fprintf(stderr, " %d[%.*s]", newdraft[k], std::max(l2, 0), b2);
+                std::string piece(b2, std::max(l2, 0));
+                for (auto & c : piece) if (c == '\n') c = ' ';
+                fprintf(stderr, " %d[%s]", newdraft[k], piece.c_str());
             }
             fprintf(stderr, "\n");
         }
 
-        // 回滚：mask 位的 KV 和双向污染的递推状态都丢掉
-        llama_memory_seq_rm(E.mem, 0, p, -1);
+        // 回滚：丢掉 mask 位的 KV 和双向污染的递推状态
+        llama_memory_seq_rm(E.mem, 0, p + 1, -1);
         restore(E);
-
         draft = newdraft;
-        draft_base = p;
-
-        // 下一个 nt：用 mask 位第一个草稿当「待验证的下一个 token」
-        if (!draft.empty()) {
-            nt = draft[0];
-            draft.erase(draft.begin());   // 剩下的留给下一轮验证
-        } else break;
     }
     return out;
 }

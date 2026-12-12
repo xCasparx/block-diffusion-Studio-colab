@@ -50,7 +50,8 @@ static int   g_stream    = 0;
 static float g_temp      = 0.6f;
 static float g_topp      = 0.95f;
 static int   g_verbose   = 1;
-static int   g_draft_causal = 0;   // 1=草稿也用因果注意力（对照实验）
+static int   g_draft_causal = 0;
+static int   g_ubatch = 512;   // 1=草稿也用因果注意力（对照实验）
 static std::string g_backend_dir;   // 后端 .so 所在目录（--backend-dir 或 ZAYA_BACKEND_DIR）
 
 // ── 计时 ──────────────────────────────────────────────────────────────
@@ -179,7 +180,7 @@ static bool load(Engine & E) {
     cp.n_ctx   = g_ctx;
     // n_ubatch 太大会让首次 decode 分配巨大缓冲 + 图捕获极慢（实测 117s）
     cp.n_batch  = std::max(g_ctx, BLOCK + VERIFY);
-    cp.n_ubatch = 512;
+    cp.n_ubatch = g_ubatch;   // 可调：CCA 递推记忆可能对 ubatch 敏感
     cp.n_seq_max = 1;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     E.ctx = llama_init_from_model(E.model, cp);
@@ -317,6 +318,8 @@ static std::string run_double(Engine & E) {
         if ((int) ver.size() > VERIFY + 1) ver.resize(VERIFY + 1);
 
         double tv = now_ms();
+        if (g_verbose >= 2 && g_n_pass <= 2)
+            fprintf(stderr, "  [验证] ver.size=%zu p=%d nt=%d\n", ver.size(), (int) p, nt);
         std::vector<char> wv(ver.size(), 1);   // 每个位置都要 logits
         decode_range(E, ver, p, true, wv);
         g_verify_ms += now_ms() - tv;
@@ -418,6 +421,7 @@ int main(int argc, char ** argv) {
         }
         else if (a == "--verbose") g_verbose = std::stoi(next());
         else if (a == "--draft-causal") g_draft_causal = 1;
+        else if (a == "--ubatch") g_ubatch = std::stoi(next());
         else if (a == "--backend-dir") g_backend_dir = next();
         else if (a == "-h" || a == "--help") { usage(); return 0; }
     }

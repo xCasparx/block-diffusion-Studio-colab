@@ -154,10 +154,14 @@ main {
 
 .step {
   display: flex; align-items: flex-start; gap: 10px;
-  padding: 5px 6px;
+  padding: 6px 8px;
   border-radius: 6px;
+  border-left: 2px solid transparent;
   animation: stepIn .2s ease-out;
 }
+
+/* 有被接受的步骤左侧亮一下，方便扫 */
+.step:has(.chip.ok) { border-left-color: rgba(74,222,128,.35); }
 
 .step:hover { background: rgba(255,255,255,.02); }
 
@@ -180,6 +184,7 @@ main {
   flex: 1 1 auto;
   display: flex; flex-wrap: wrap; gap: 4px;
   min-width: 0;
+  line-height: 1.5;
 }
 
 .chip {
@@ -222,7 +227,10 @@ main {
 
 .chip.fading { animation: fadeOut .55s ease-in forwards; }
 
-@keyframes fadeOut { to { opacity: .2; filter: grayscale(1); } }
+/* 被丢弃的草稿要「还在但退后」—— 完全看不见就失去意义了 */
+@keyframes fadeOut {
+  to { opacity: .42; filter: saturate(.25); }
+}
 
 /* ── 底栏 ─────────────────────────────── */
 footer {

@@ -219,3 +219,51 @@ loop:
 | prefill（20 token） | 480ms |
 | 稳态单 token | **2ms → 约 500 tok/s** |
 | 输出质量 | 正常、连贯 |
+
+## 2026-12-13 02:05 —— 结论：llama.cpp 的 causal_attn 对 ZAYA 无效
+
+### 结构问题已解决
+
+按「快照 → 验证 → 回滚 → 重新提交」重写后，**所有 decode 都成功了**（不再 rc=-1）。
+CCA 递推记忆只能整体回滚，不能 `seq_rm` 按位置截断 —— 这条经验是确定的。
+
+### 但草稿质量不行
+
+| 尝试 | 接受率 |
+| --- | ---: |
+| 草稿起点错（nt 未进上下文） | 0.3% |
+| **把 nt 放进 mask batch** | **3.8%** |
+| 官方（有 draft head） | ~2.2 个/次 |
+
+**草稿长这样：**
+```
+第2轮草稿: 92721[modelVersion] 136116[isComposite] 131406[MouseEnter] ...
+```
+
+### 决定性证据：causal_attn 开关没有效果
+
+**用 `--draft-causal` 跑对照组，草稿和双向模式完全一样（逐 token 相同）。**
+
+说明 `llama_set_causal_attn(ctx, false)` 对这个 CCA 模型**没有真正切换注意力模式** ——
+llama.cpp 的 causal 标志可能只影响 `llama_memory_hybrid` 的 KV 部分，
+而 ZAYA 的 40 层 CCA 走的是递推路径，读不到这个标志。
+
+**所以「块内双向」在 llama.cpp 上做不出来，除非改图构建（`build_attn_inp_kq_mask`）
+给不同 query 位置配不同的可见范围 —— 那就是 single_forward 补丁的工作量。**
+
+### 最终判断
+
+| 方案 | 状态 | 数字 |
+| --- | --- | --- |
+| AR（纯自回归） | ✅ 完全可用 | **500 tok/s**（2ms/token） |
+| double_forward（llama.cpp 现成接口） | ❌ 草稿无效 | 3.8% 接受率，输出退化 |
+| single_forward（需改 llama.cpp） | 📋 未开始 | 理论 2 倍，风险高 |
+
+**ZAYA 在 T4 上作为普通 AR 模型完全可用，500 tok/s 比 Clover 的 39 快 12 倍。
+但它的「块扩散」特性在 llama.cpp 上发挥不出来 —— 需要打补丁才行。**
+
+### 如果继续，下一步
+
+1. 改 `build_attn_inp_kq_mask`，加「前缀因果 + 块内双向」的混合 mask
+2. 需要重新编译 llama.cpp（约 60 分钟，2 核）
+3. 或者换 vLLM（官方支持 single_forward，但 T4 + 8.8B 的显存可能不够）

@@ -111,3 +111,45 @@ python3 tools/colab_acct.py rotate     # 自动挑有额度的
 | 验证位 | 8 |
 | 词表 | 262,147 |
 | EOS / EOT | 1 / 106 |
+
+## 2026-12-13 00:30 进展（CLI 驱动，1.5 小时）
+
+### ✅ AR 模式完全跑通
+
+```
+输出 105 字符 | 1.6s
+单 token 解码: 49 24 2 2 2 2 2 2 ms      ← 稳态 2ms/token ≈ 500 tok/s
+输出 '<think>\nWe need to write a Python function that checks whether a number is prime. The user asks: "Write a'
+```
+
+**之前「只输出 `o<think>` 就停」的 bug 确认是 logits 索引写死，已修。**
+
+### ✅ double_forward 的接受率逻辑修好了
+
+**两个致命 bug：**
+
+| bug | 证据 |
+| --- | --- |
+| 草稿被拒仍提交被拒的草稿（违反投机解码铁律） | `比对[0]: 预测=1882 实际=818`，而 1882 正是下一轮草稿第一个 |
+| 草稿起始位置错位（应在 p+1，p 已被 nt 占） | — |
+
+**修完后接受率从 0% → 22.7%，平均每轮接受 2.83 个。**
+
+### ❌ 但草稿的 decode 全部失败
+
+```
+❌ decode 失败 rc=-1 (n_tokens=1 pos0=20 causal=1)
+❌ decode 失败 rc=-1 (n_tokens=16 pos0=22 causal=0)
+```
+
+**`llama_decode` 返回 -1（找不到 KV 槽位）。所以草稿读的是上一次验证的残留 logits，
+导致草稿「成对重复」（`1882[We] 1882[We] 107[ ] 107[ ]`），输出是垃圾。**
+
+**最诡异的地方：同样的 `n_tokens=1 pos0=20 causal=1` 在 AR 模式成功，在 double 模式失败。**
+
+**下一步排查方向：**
+1. 对比 AR 和 double 在第一次 decode 前的状态差异（double 里多了一次 `sample_at` 和 `E.seq.push_back`）
+2. 怀疑 `cp.n_ubatch = 512` 对 CCA 递推记忆不友好（llama-server 用 2048 是能跑的）
+3. 或者递推记忆要求 `llama_memory_seq_rm` 在每次 decode 前调用
+
+**对照组结论：`--draft-causal` 开关没有区别 —— 因为 decode 根本没跑，不是注意力模式的问题。**

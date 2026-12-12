@@ -386,13 +386,18 @@ static std::string run_double(Engine & E) {
         //    只用 draft[1..] 作为 p+1.. 的草稿。
         snapshot(E);
         double td = now_ms();
-        std::vector<llama_token> masks(BLOCK, MASK_ID);
-        std::vector<char> wm(BLOCK, 1);
+        // 关键：把 nt 一起放进去，否则 mask 位看不到位置 p 的真实 token，
+        // 草稿就是基于错误前缀算的（实测接受率 0.3%）。
+        std::vector<llama_token> masks;
+        masks.push_back(nt);                       // 位置 p
+        for (int i = 0; i < BLOCK; ++i) masks.push_back(MASK_ID);   // p+1..p+16
+        std::vector<char> wm(masks.size(), 1);
         decode_range(E, masks, p, g_draft_causal != 0, wm);
         g_draft_ms += now_ms() - td;
 
         std::vector<llama_token> newdraft;
-        for (int i = 1; i < DRAFTS && i < BLOCK; ++i) newdraft.push_back(argmax_at(E, i));
+        // masks[0] 是 nt（位置 p），mask 位从 index 1 开始
+        for (int i = 1; i <= DRAFTS && i <= BLOCK; ++i) newdraft.push_back(argmax_at(E, i));
         g_n_draft += (long) newdraft.size();
 
         if (g_verbose >= 2 && g_n_pass <= 3) {

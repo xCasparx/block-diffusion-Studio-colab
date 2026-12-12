@@ -39,9 +39,10 @@ cmd = ["g++", "-O2", "-std=c++17", "-o", OUT, SRC,
 r = subprocess.run(cmd, capture_output=True, text=True)
 print("  rc =", r.returncode, flush=True)
 if r.returncode != 0:
-    print("  --- 错误（前 25 行）---", flush=True)
-    for l in (r.stderr or "").splitlines()[:25]:
-        print("  ", l[:160], flush=True)
+    errs = [l for l in (r.stderr or "").splitlines() if "error:" in l]
+    print(f"  --- {len(errs)} 个错误 ---", flush=True)
+    for l in errs[:15]:
+        print("  ", l[:200], flush=True)
     sys.exit(1)
 print("  ✓ 产物:", OUT, os.path.getsize(OUT) // 1024, "KB", flush=True)
 

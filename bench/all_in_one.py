@@ -91,8 +91,10 @@ r = subprocess.run(["g++", "-O2", "-std=c++17", "-o", OUT, SRC, f"-I{INC}", f"-L
                    capture_output=True, text=True)
 print("  rc =", r.returncode, flush=True)
 if r.returncode != 0:
-    for l in (r.stderr or "").splitlines()[:15]:
-        print("  ", l[:150], flush=True)
+    errs = [l for l in (r.stderr or "").splitlines() if "error:" in l]
+    print(f"  {len(errs)} 个错误:", flush=True)
+    for l in errs[:12]:
+        print("  ", l[:200], flush=True)
     sys.exit(1)
 print("  ✓ 45KB 产物就绪" if os.path.getsize(OUT) > 10000 else "  ? 产物异常", flush=True)
 

@@ -288,9 +288,15 @@ static std::string run_double(Engine & E) {
     double t0 = now_ms();
     std::vector<char> wl(toks.size(), 0);
     wl.back() = 1;
-    decode_range(E, toks, 0, true, wl);
+    bool pf_ok = decode_range(E, toks, 0, true, wl);
     g_prefill_ms = now_ms() - t0;
     E.seq = toks;
+    if (g_verbose >= 1) {
+        fprintf(stderr, "[zaya] prefill ok=%d n=%zu | mem pos_max=%d pos_min=%d\n",
+                (int) pf_ok, toks.size(),
+                (int) llama_memory_seq_pos_max(E.mem, 0),
+                (int) llama_memory_seq_pos_min(E.mem, 0));
+    }
 
     // 第一个 token
     llama_token nt = sample_at(E, (int) toks.size() - 1, g_temp, g_topp);

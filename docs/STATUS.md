@@ -52,7 +52,18 @@
 
 **设计已写好在 `docs/ZAYA-BD-DESIGN.md`。**
 
-### 3. 多账号登录
+### 3. ✅ 多账号登录（2026-12-12 19:50 跑通）
+
+**已用 CLI 登录 acct1，并成功建出 T4 会话（`Session READY`，`Tesla T4, 15360 MiB`）。**
+
+**关键：彻底不用 GUI 了**，详见 `docs/COLAB-CLI.md`。
+
+```bash
+python3 tools/oauth_login.py acct1    # 文件轮询，不会丢 PKCE
+bash tools/colab_run.sh bench/all_in_one.py zaya   # 建会话→上传→执行→停会话
+```
+
+### 3b. 旧方案（已废弃）
 
 **账号管理器 `tools/colab_acct.py` 已写好**（list/use/save/rotate）。
 

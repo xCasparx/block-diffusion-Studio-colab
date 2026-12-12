@@ -84,10 +84,30 @@ REGISTRY = {..., "mine": MyAdapter}
 
 ## 已支援
 
-| 模型 | 類型 | 狀態 |
-| --- | --- | --- |
-| ZAYA1.5-8B-Diffusion | 自投機 | ✅ 已接 |
-| Clover-35B-A3B | 區塊擴散 | ⚠️ 接口就緒，需要 `bd.cpp` 加 `--stream-steps` |
+| 模型 | 類型 | 狀態 | T4 實測 |
+| --- | --- | --- | --- |
+| ZAYA1.5-8B-Diffusion | 自投機 | ✅ 已接 | 500 tok/s（AR 穩態） |
+| **Basil-1B-TSD** | **區塊擴散** | ✅ **已接** | **11.4 tok/s，tpf=3.85** |
+| Clover-35B-A3B | 區塊擴散 | ⚠️ 接口就緒，需要 `bd.cpp` 加 `--stream-steps` | — |
+
+### Basil-1B-TSD 接線筆記
+
+**它不是 GGUF，是純 PyTorch 模型**（自研 byte-level BPE 65k + looped DiT，
+block=32，每次前向跑 29 個 block），必須走 `basil_infer` 這個 Python 包。
+
+```bash
+git clone https://github.com/Rhine-AI-Lab/basil.git /content/basil
+export PYTHONPATH=/content/basil/src     # ← 不要 pip install，见下面
+python3 webapp/engines/basil_run.py --prompt "What is 17*23?" --n 64
+```
+
+**坑：`basil-infer` 的 `pyproject.toml` 要求 Python `<3.13,>=3.12`，Colab 是 3.13.18，
+`pip install -e .` 直接报错。** 但它是纯 Python 包（`src/basil_infer`），
+**把 `src` 加进 `PYTHONPATH` 就能导入，不用装** —— 依赖 torch/triton/tokenizers/
+safetensors/huggingface-hub 在 Colab 上都现成。
+
+**T4 上 bf16 不是原生支持**（SM75），会打印警告但能跑，只是慢：
+H200 上 903 tok/s → T4 上 11.4 tok/s（约 80 倍差距，主要是 bf16 模拟 + Triton 内核不优化 SM75）。
 
 **為什麼 Clover 還不能跑**：現在 `bd.cpp --stream` 只在每塊定稿後吐一行，
 看不到塊內的去噪過程。而塊內過程恰恰是塊擴散最該展示的東西

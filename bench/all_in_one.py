@@ -106,7 +106,7 @@ for mode in ("ar", "double"):
                        env=env, capture_output=True, text=True, timeout=1800)
     # 只打印我们自己的统计行
     for l in (r.stderr or "").splitlines():
-        if l.startswith("[zaya]"):
+        if l.startswith("[zaya]") or "比对" in l or "草稿" in l:
             print("  " + l, flush=True)
     print(f"  墙钟 {time.time()-t0:.0f}s | 输出 {(r.stdout or '').strip()[:120]!r}", flush=True)
     if r.returncode != 0:

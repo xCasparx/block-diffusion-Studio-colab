@@ -20,6 +20,17 @@
       "ctx": 2048
     },
     {
+      "id": "basil",
+      "adapter": "basil",
+      "name": "Basil-1B-TSD",
+      "note": "1B 块扩散，每块 32 个 token 并行提交（纯 PyTorch，走 engines/basil_run.py）",
+      "ckpt": "Rhine-AI/basil-1b-tsd",
+      "mode": "prefix_eb",
+      "precision": "bf16",
+      "block": 32,
+      "enabled": true
+    },
+    {
       "id": "clover",
       "adapter": "clover",
       "name": "Clover-35B-A3B",

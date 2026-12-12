@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZAYA 草稿可視化</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="dot"></span>
+    <h1>ZAYA <em>草稿可視化</em></h1>
+  </div>
+  <div class="stats">
+    <div class="stat"><label>速度</label><b id="s-toks">–</b><i>tok/s</i></div>
+    <div class="stat"><label>接受率</label><b id="s-rate">–</b><i>%</i></div>
+    <div class="stat"><label>轮数</label><b id="s-rounds">–</b></div>
+    <div class="stat"><label>接受/草稿</label><b id="s-ad">–</b></div>
+  </div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="panel-head">
+      <h2>输出</h2>
+      <span class="hint" id="status">就绪</span>
+    </div>
+    <div class="out" id="out">
+      <span class="placeholder">在上面输入提示词，按 生成</span>
+    </div>
+  </section>
+
+  <section class="panel draft-panel">
+    <div class="panel-head">
+      <h2>本轮草稿</h2>
+      <span class="hint">✓ 接受 · ✗ 丢弃</span>
+    </div>
+    <div class="lane" id="lane">
+      <span class="placeholder">每轮会在这里显示 15 个草稿 token</span>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <form id="form">
+    <input id="prompt" type="text" autocomplete="off"
+           placeholder="Write a Python function that checks whether a number is prime.">
+    <select id="mode">
+      <option value="double">投机解码（草稿）</option>
+      <option value="ar">纯自回归</option>
+    </select>
+    <input id="n" type="number" value="160" min="8" max="512" title="生成 token 数">
+    <button id="go" type="submit">生成</button>
+  </form>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>

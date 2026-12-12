@@ -73,6 +73,25 @@ struct Engine {
     size_t               snap_size = 0;
 };
 
+// JSON 字符串转义（只需要处理引号/反斜杠/控制字符）
+static std::string jesc(const std::string & in) {
+    std::string o;
+    o.reserve(in.size() + 8);
+    for (unsigned char c : in) {
+        switch (c) {
+            case '"':  o += "\\\""; break;
+            case '\\': o += "\\\\"; break;
+            case '\n': o += "\\n"; break;
+            case '\r': o += "\\r"; break;
+            case '\t': o += "\\t"; break;
+            default:
+                if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
+                else o += (char) c;
+        }
+    }
+    return o;
+}
+
 static double now_ms() {
     using namespace std::chrono;
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
@@ -251,7 +270,10 @@ static std::string run_ar(Engine & E) {
         char buf[256];
         int len = llama_token_to_piece(llama_model_get_vocab(E.model), nt, buf, sizeof(buf), 0, false);
         if (len > 0) out.append(buf, len);
-        if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
+        if (g_stream) {
+            printf("{\"t\":\"tok\",\"x\":\"%s\"}\n", jesc(std::string(buf, std::max(len, 0))).c_str());
+            fflush(stdout);
+        }
         if (g_verbose >= 2) fprintf(stderr, "  gen %d: %d %s\n", i, nt, std::string(buf, std::max(len,0)).c_str());
 
         std::vector<llama_token> one = { nt };
@@ -311,7 +333,10 @@ static std::string run_double(Engine & E) {
         char buf[256];
         int len = llama_token_to_piece(llama_model_get_vocab(E.model), nt, buf, sizeof(buf), 0, false);
         if (len > 0) out.append(buf, len);
-        if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
+        if (g_stream) {
+            printf("{\"t\":\"tok\",\"x\":\"%s\"}\n", jesc(std::string(buf, std::max(len, 0))).c_str());
+            fflush(stdout);
+        }
     }
 
     llama_pos p = (llama_pos) toks.size();   // nt 在 p 位置，尚未 decode
@@ -366,14 +391,30 @@ static std::string run_double(Engine & E) {
             decode_range(E, commit, p, true, wc);
         }
 
-        auto emit = [&](llama_token t) {
-            E.seq.push_back(t);
+        auto piece_of = [&](llama_token t) {
             char buf[256];
             int len = llama_token_to_piece(llama_model_get_vocab(E.model), t,
                                            buf, sizeof(buf), 0, false);
-            if (len > 0) out.append(buf, len);
-            if (g_stream) printf("{\"t\":\"%s\"}\n", std::string(buf, std::max(len, 0)).c_str());
+            return std::string(buf, std::max(len, 0));
         };
+        auto emit = [&](llama_token t) {
+            E.seq.push_back(t);
+            std::string pcs = piece_of(t);
+            out += pcs;
+        };
+
+        // 流式：一轮一个事件，前端据此把「接受的」写成正文、「被拒的」显示成幽灵
+        if (g_stream) {
+            printf("{\"t\":\"round\",\"p\":%d,\"acc\":%d,\"d\":[", (int) p, acc);
+            printf("{\"x\":\"%s\",\"a\":1}", jesc(piece_of(nt)).c_str());
+            for (size_t i = 0; i < draft.size(); ++i) {
+                printf(",{\"x\":\"%s\",\"a\":%d}",
+                       jesc(piece_of(draft[i])).c_str(), (int) (i < (size_t) acc));
+            }
+            printf("]}\n");
+            fflush(stdout);
+        }
+
         emit(nt);
         for (int i = 0; i < acc; ++i) emit(draft[i]);
         p += 1 + acc;

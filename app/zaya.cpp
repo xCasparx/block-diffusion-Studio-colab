@@ -320,6 +320,10 @@ static std::string run_double(Engine & E) {
         int acc = 0;
         for (size_t i = 0; i + 1 < ver.size(); ++i) {
             llama_token pred = argmax_at(E, (int) i);
+            if (g_verbose >= 2 && g_n_pass <= 3 && i < 4) {
+                fprintf(stderr, "  比对[%zu]: 预测=%d 实际=%d %s\n",
+                        i, pred, ver[i + 1], pred == ver[i + 1] ? "✓" : "✗");
+            }
             if (pred == ver[i + 1]) acc++;
             else break;
         }
@@ -353,6 +357,16 @@ static std::string run_double(Engine & E) {
             newdraft.push_back(argmax_at(E, i));
         }
         g_n_draft += (long) newdraft.size();
+        if (g_verbose >= 2 && g_n_pass <= 3) {
+            fprintf(stderr, "[zaya] 第%ld轮草稿(%zu个):", g_n_pass, newdraft.size());
+            for (size_t k = 0; k < newdraft.size() && k < 8; ++k) {
+                char b2[64];
+                int l2 = llama_token_to_piece(llama_model_get_vocab(E.model),
+                                              newdraft[k], b2, sizeof(b2), 0, false);
+                fprintf(stderr, " %d[%.*s]", newdraft[k], std::max(l2, 0), b2);
+            }
+            fprintf(stderr, "\n");
+        }
 
         // 回滚：mask 位的 KV 和双向污染的递推状态都丢掉
         llama_memory_seq_rm(E.mem, 0, p, -1);

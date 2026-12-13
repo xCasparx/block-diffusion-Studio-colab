@@ -44,14 +44,14 @@
       "name": "Clover-35B-A3B",
       "note": "区块扩散：每块反复去噪，按置信度逐步定稿",
       "bin": "/content/bd",
-      "bin_dir": "/content/bcpu/bin",
+      "bin_dir": "/content/bcuda/bin",
       "gguf": "/content/models/clover.gguf",
       "block": 8,
       "enabled": true,
       "via": "exec",
       "session": "zaya",
       "env": {
-        "LD_LIBRARY_PATH": "/content/bcpu/bin"
+        "LD_LIBRARY_PATH": "/content/bcuda/bin:/usr/lib64-nvidia"
       }
     },
     {

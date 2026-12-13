@@ -217,7 +217,53 @@ engine.forward_block = hooked
 
 ---
 
-## P3 · Clover 的 `--stream-steps`
+## ✅ P3 已完成（2026-12-13 16:22）
+
+**Clover 的块内去噪也接进来了，而且正文能按块流式输出。**
+
+实测（CPU-only 构建，n=16）：
+```
+输出：<think>
+      The user wants a Python function to check if a number is prime.
+
+步骤时间线：
+#1  b1  5/8  [<think>][⏎][The][ user][ wants][·][·][·]
+#2  b1  8/8  [<think>][⏎][The][ user][ wants][ a][ Python][ function]
+#3  b2  6/8  [to][ check][ if][ a][ number][ is][·][·]
+#4  b2  8/8  [to][ check][ if][ a][ number][ is][ prime][.]
+```
+
+**这是块扩散最标准的画面：一个块 8 个位置，先定稿 5 个（置信度高的），
+下一步把剩下的 3 个填满。** `·` 就是还没定稿的 mask 位。
+
+### 改动
+
+**`bd.cpp` 加 `--stream-steps`**（约 40 行）：每步去噪吐一行
+```json
+{"t":"step","i":2,"blk":1,"cands":[{"x":"<think>","state":"accept"},...]}
+```
+`state=accept` 已定稿、`pending` 还是 mask。
+
+**`clover.py` 适配器重写**成直通通用协议。
+
+### 踩到的坑
+
+| 坑 | 现象 | 解法 |
+| --- | --- | --- |
+| **`--stream` 的文本事件没有 `tokens` 字段** | 正文一直空着 | 格式是 `{"t":"<文本>"}`，**`t` 本身就是文本** |
+| **`A && B && C &` 把整条链后台化** | 构建脚本没写进去 | 拆成两次 `colab ssh` |
+| **SSH 只能一个连接** | 同时发两个请求 → 429 | 一次只能跑一个生成 |
+
+### 构建成本（备忘）
+
+CPU-only 构建 llama.cpp：**约 12 分钟**（`-DGGML_CUDA=OFF`，`-j4`）。
+模型 12.3GB 下载约 2 分钟。
+**但 CPU 推理极慢（约 0.9 tok/s）**，16 个 token 要 3~4 分钟。
+要实用必须编 CUDA 版（约 60 分钟）。
+
+---
+
+## ~~P3 · Clover 的 `--stream-steps`~~（已完成，见上）
 
 **為什麼**：`clover-app/bd.cpp` 已有可跑的 BD（19.6 tok/s），但 `--stream` 只在每塊定稿後吐一行。
 

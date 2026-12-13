@@ -8,12 +8,14 @@ from .base import Adapter
 from .zaya import ZayaAdapter
 from .clover import CloverAdapter
 from .basil import BasilAdapter
+from .mock import MockAdapter
 
 #: adapter 名 -> 类。models.json 的 "adapter" 字段指向这里。
 REGISTRY = {
     "zaya": ZayaAdapter,
     "clover": CloverAdapter,
     "basil": BasilAdapter,
+    "mock": MockAdapter,
 }
 
 

@@ -53,6 +53,15 @@
       "env": {
         "LD_LIBRARY_PATH": "/content/build/bin"
       }
+    },
+    {
+      "id": "mock",
+      "adapter": "mock",
+      "name": "Mock（演示用）",
+      "kind": "block-diffusion",
+      "block": 8,
+      "delay": 0.12,
+      "enabled": true
     }
   ]
 }

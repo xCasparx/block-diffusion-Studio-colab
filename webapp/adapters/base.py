@@ -97,9 +97,16 @@ class Adapter:
             # `colab exec` 没这个限制，更适合「服务器反复起子进程」的场景。
             import os as _os
             import tempfile
+            # ipykernel 的 stdout 没有 fileno()，不能直接继承给子进程。
+            # 用管道逐行转发。
             code = (
                 "import subprocess, sys\n"
-                f"subprocess.run({inner!r}, stdout=sys.stdout, stderr=sys.stderr)\n"
+                f"_p = subprocess.Popen({inner!r}, stdout=subprocess.PIPE,\n"
+                "                      stderr=subprocess.STDOUT, text=True, bufsize=1)\n"
+                "for _line in _p.stdout:\n"
+                "    sys.stdout.write(_line)\n"
+                "    sys.stdout.flush()\n"
+                "_p.wait()\n"
             )
             fd, path = tempfile.mkstemp(prefix="studio_cmd_", suffix=".py")
             with _os.fdopen(fd, "w") as f:

@@ -6,7 +6,7 @@
 #
 # 例：
 #   bash tools/colab_run.sh bench/all_in_one.py zaya
-#   bash tools/colab_run.sh bench/diag_zaya.py zaya --keep
+#   bash tools/colab_run.sh bench/build_zaya.py zaya --keep
 set -u
 SCRIPT="${1:?用法: colab_run.sh <脚本> [会话名] [--keep]}"
 SESS="${2:-work}"

@@ -12,7 +12,7 @@ echo "== 任务: $TASK =="
 case "$TASK" in
   all)      python3 bench/all_in_one.py ;;
   build)    python3 bench/build_zaya.py ;;
-  diag)     python3 bench/diag_zaya.py ;;
+  diag)     echo "diag_zaya.py 已归档到 bench/archive/（问题已解决，留作追溯）" ;;
   probe)    python3 bench/bringup_zaya.py ;;
   *)        echo "未知任务: $TASK（可选 all/build/diag/probe）" ;;
 esac

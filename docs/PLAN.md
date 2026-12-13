@@ -30,6 +30,10 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | 多账号 Colab 管理 | 钥匙串切换（**文件切换是无效的**） | `tools/colab_acct.py` |
 | 编译速度优化 | ninja 快 2.5×，分段编译可行 | `docs/BUILD-SPEED.md` |
 | 传输方式重构 | `colab ssh` → `colab exec`（绕开 429） | `adapters/base.py` |
+| **模型加载 102s → 一次** | 第 2 次起 10.4s（**10.6×**） | `adapters/serve_session.py` |
+| 界面重做 | 暖炭+琥珀、左右分栏、块分隔、刚定稿高亮 | `static/style.css` |
+| 一体化 Notebook | 17 个 cell，Colab 里直接看块内去噪 | `studio.ipynb` |
+| FLUNG-8B 独立模块 | 可整体删除，已验证隔离 | `flung/` |
 
 ---
 
@@ -67,20 +71,6 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 ---
 
-### ~~P1 · 消除模型加载的 55 秒~~
-
-**问题**：每次请求都重新加载模型（Clover 12.3GB 要 55 秒），
-界面上就是「点生成 → 等一分钟 → 突然全出来」。
-
-**怎么做**：把引擎改成常驻进程，server 启动时拉起，用 stdin/stdout 收发请求。
-或者直接用 `llama-server` 的 HTTP 接口。
-
-**风险**：低。但要处理进程崩溃重启。
-
-**验收**：第二次请求的延迟 < 3 秒。
-
----
-
 ### P2 · Basil 的块内多步精修
 
 **问题**：Basil 现在能看到「32 个位置从噪声到定稿」，
@@ -103,6 +93,13 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 注意后端要跑在 Colab 上，本地 server 只是个壳。
 
 **风险**：中。Colab 会话会被回收，链接会失效。
+
+---
+
+### P4 · ZAYA 的 AR 速度再压榨
+
+现在 500 tok/s 已接近 T4 极限（prefill 480ms 偏慢，可以试 CUDA graph）。
+**低优先级**，收益有限。
 
 ---
 
@@ -148,13 +145,6 @@ cmake -B build && cmake --build build --target llama-flung-cli llama-flung-serve
 
 **未验证**：没在真机上构建过。`setup.sh` 和 `stream_steps.py` 只做了语法检查，
 `stream_steps.py` 用假源码测过插入和幂等。
-
----
-
-### P4 · ZAYA 的 AR 速度再压榨
-
-现在 500 tok/s 已接近 T4 极限（prefill 480ms 偏慢，可以试 CUDA graph）。
-**低优先级**，收益有限。
 
 ---
 

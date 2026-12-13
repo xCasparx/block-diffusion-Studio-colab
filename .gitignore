@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 构建产物（体积大，不放仓库；恢复方法见 docs/BUILD-SPEED.md）
+artifacts/
+*.tgz
+*.gguf
+build/
+
+# Colab / 本地状态
+.colab-*
+*.log
+*.ipynb_checkpoints/
+
+# 系统
+.DS_Store

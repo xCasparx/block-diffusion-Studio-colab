@@ -22,7 +22,46 @@
 **綠色 chip = 被採納（寫進正文），灰色淡出 = 被丟棄。**
 一眼就能看出模型這一步猜得準不準。
 
-## 跑起來
+## OpenAI 兼容 API
+
+任何 OpenAI 客戶端都能直接接，`base_url` 指向本服務即可：
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8012/v1", api_key="EMPTY")
+
+# 非流式
+r = client.chat.completions.create(
+    model="clover",
+    messages=[{"role": "user", "content": "Write a prime checker"}],
+    max_tokens=256,
+)
+print(r.choices[0].message.content)
+
+# 流式
+for chunk in client.chat.completions.create(
+    model="basil", messages=[{"role": "user", "content": "What is 17*23?"}],
+    max_tokens=128, stream=True,
+):
+    print(chunk.choices[0].delta.content or "", end="")
+```
+
+支持：
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /v1/models` | 列出模型（`mock` / `basil` / `clover` / `zaya`） |
+| `POST /v1/chat/completions` | 流式 + 非流式 |
+| `POST /v1/completions` | 传统补全 |
+
+**注意**：`messages` 会被压成一个 prompt（多轮用 `[role] content` 拼接）。
+引擎只吃纯文本，没有真正的多轮对话状态。
+
+**`model` 可选 `mock`** —— 不加载任何模型，回放一段固定的块扩散轨迹，
+用来测客户端或演示界面，不烧 GPU。
+
+## 跑起来
 
 ```bash
 python3 webapp/server.py --port 8000

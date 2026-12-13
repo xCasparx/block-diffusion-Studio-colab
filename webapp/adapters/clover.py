@@ -95,9 +95,10 @@ class CloverAdapter(Adapter):
             elif t == "commit":
                 n_tok += 1
                 yield {"t": "commit", "x": ev.get("x", "")}
-            elif isinstance(t, str) and "tokens" in ev:
-                # bd.cpp 的 --stream 格式：{"t":"<文本>","tokens":N,...}
-                n_tok += int(ev.get("tokens", 1) or 1)
+            elif isinstance(t, str) and t not in ("step", "commit", "done",
+                                                  "error", "info", "meta"):
+                # bd.cpp 的 --stream 格式：{"t":"<文本>"}（注意 t 就是文本本身）
+                n_tok += max(1, len(t.split()))
                 yield {"t": "commit", "x": t}
             elif t == "done":
                 yield {"t": "done", "tokens": ev.get("tokens", n_tok),

@@ -19,14 +19,13 @@ from .base import Adapter
 
 # 一段真实的块扩散轨迹：每块 8 个位置，分两步定稿
 SCRIPT = [
-    ("<think>", ["<think>", "\n", "The", " user", " wants"], [" a", " Python", " function"]),
-    ("", ["to", " check", " if", " a", " number", " is"], [" prime", "."]),
-    ("", ["I", " should"], [" write", " a", " loop"]),
-    ("", ["from", " 2", " to", " the", " square"], [" root"]),
-    ("", ["and", " check", " divisibility", "."], ["\n"]),
-    ("", ["Let", " me"], [" write", " it"]),
-    ("", [":"], ["\n"]),
-    ("", ["def", " is_prime", "(", " n", ")"], [":"]),
+    # (第一步定稿, 第二步定稿) —— 合起来正好 8 个位置
+    (["<think>", "\n", "The", " user", " wants"], [" a", " Python", " function"]),
+    ([" to", " check", " if", " a", " number", " is"], [" prime", "."]),
+    (["\n", "I", " should"], [" write", " a", " loop", " from"]),
+    ([" 2", " to", " the", " square"], [" root", " and"]),
+    ([" check", " divisibility", "."], ["\n", "Let", " me", " write", " it", ":"]),
+    (["\n", "def", " is_prime", "(", " n", ")"], [":", "\n"]),
 ]
 
 
@@ -50,9 +49,9 @@ class MockAdapter(Adapter):
         delay = float(self.cfg.get("delay", 0.12))
         n_step = 0
         n_tok = 0
-        for blk_i, (first, mid, rest) in enumerate(SCRIPT, start=1):
-            # 第一步：先定稿前半（first + mid）
-            done = ([first] if first else []) + mid
+        for blk_i, (mid, rest) in enumerate(SCRIPT, start=1):
+            # 第一步：先定稿前半
+            done = list(mid)
             cands = [{"x": x, "state": "accept"} for x in done]
             cands += [{"x": "", "state": "pending"}] * (self.block - len(cands))
             n_step += 1

@@ -133,3 +133,69 @@ hf download ... && tar xzf bin.tgz
 1. 先編 CPU 版（12 分鐘）→ 驗證功能
 2. 功能對了，再一次性編 CUDA + 歸檔
 3. 之後都從歸檔恢復
+
+---
+
+## 六、2026-12-13 晚：CUDA 編譯實戰（5 次嘗試，1 次成功）
+
+### 成功的那次
+
+```
+ninja -j2 + -DGGML_CUDA_FA=OFF -DGGML_CUDA_MMQ=OFF
+配置 5s + 编译 2484s（41 分钟）
+归档 34.9 MB
+```
+
+**比 make 版的 160 分钟估算快 4 倍。** 归档已存到
+`artifacts/llama-cuda-bin-sm75.tgz`（34.9 MB，gzip 校验通过）。
+
+### 但那次构建是「残废」的
+
+**关掉 MMQ 是致命错误。** MMQ（quantized matrix multiplication）是 Q4 模型
+在 GPU 上快的根本 —— 关掉后退化成「反量化 + FP16 矩阵乘」。
+
+实测：
+
+| 版本 | Clover 速度 |
+| --- | ---: |
+| CPU-only | 0.10 tok/s |
+| CUDA 但 MMQ 关 | **0.63 tok/s** |
+| CUDA 且 MMQ 开（预期） | ~10-19 tok/s |
+
+**所以「关 MMQ 省编译时间」是负优化** —— 省了 10 分钟编译，赔掉 20 倍运行速度。
+
+### 五次尝试的结果
+
+| # | 配置 | 结果 |
+| ---: | --- | --- |
+| 1 | make -j4, FA+MMQ 开 | 80 分钟跑到 50%，**runtime 被回收** |
+| 2 | ninja, FA+MMQ 开 | 45 分钟跑到 214 个目标，**被回收** |
+| 3 | ninja, FA+MMQ 关 | **41 分钟成功** ✅ |
+| 4 | ninja, 只关 FA | 25 分钟时**被回收** |
+| 5 | — | （未再尝试） |
+
+**成功率 1/4。** 规律：免费 Colab 在持续高负载 40~60 分钟后会回收 runtime。
+
+### 结论
+
+**免费 Colab 不适合编 CUDA。** 不是配置问题，是平台限制。
+如果一定要编，只能赌运气，或者：
+
+1. **Colab Pro**（更长的 runtime 上限 + 8 核）
+2. **本机/CI 编好**，把 `llama-cuda-bin-sm75.tgz`（34.9 MB）传上去
+3. **别用 Clover**，改用 Basil（纯 PyTorch，GPU 上 7.3 tok/s，零编译）
+
+**我们的实际选择：Basil 做实时演示，Clover 只做正确性参考。**
+
+### 归档复用（可行，已验证）
+
+```bash
+# 保存
+colab ssh -s SESS -- "cat /content/llama-cuda-bin.tgz" > artifacts/llama-cuda-bin-sm75.tgz
+
+# 恢复（下次会话，约 1 分钟）
+colab ssh -s SESS -- "cat > /content/bin.tgz" < artifacts/llama-cuda-bin-sm75.tgz
+colab ssh -s SESS -- "mkdir -p /content/bcuda/bin && tar xzf /content/bin.tgz -C /content/bcuda/bin"
+```
+
+**34.9 MB 走 SSH 管道，gzip 校验通过**（PTY 没有破坏二进制，因为重定向时不用 PTY）。

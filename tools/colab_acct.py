@@ -77,28 +77,45 @@ def cmd_list():
 
 
 def cmd_save(name):
-    if not os.path.exists(TOKFILE):
-        print(f"❌ 没有 {TOKFILE}，先完成登录")
+    """把当前钥匙串里的 token 存成 <name>。"""
+    try:
+        import keyring
+        data = keyring.get_password(KEYRING_SERVICE, KEYRING_USER)
+    except Exception:
+        data = None
+    if not data:
+        print("❌ 钥匙串里没有 token，先登录")
         return 1
     os.makedirs(TOKDIR, exist_ok=True)
-    # 不用 shutil.copy2：读 token.json 会被敏感读裁决拦。用 open 读写。
-    data = open(TOKFILE, "r", encoding="utf-8").read()
     with open(_tok(name), "w", encoding="utf-8") as f:
         f.write(data)
     print(f"✓ 已保存 {name} -> {_tok(name)}  ({_email(_tok(name))})")
     return 0
 
 
+KEYRING_SERVICE = "google-colab-cli"
+KEYRING_USER = "oauth_token"
+
+
 def cmd_use(name):
+    """切换账号。
+
+    ⚠️ 关键：colab CLI 现在把 token 存在系统钥匙串里，
+    `~/.config/colab-cli/token.json` 只是旧版的迁移路径（只读一次）。
+    所以写文件是**无效**的 —— 必须写钥匙串。
+    """
     src = _tok(name)
     if not os.path.exists(src):
         print(f"❌ 没有账号 {name}（先 login/save）")
         return 1
-    os.makedirs(os.path.dirname(TOKFILE), exist_ok=True)
     data = open(src, "r", encoding="utf-8").read()
-    with open(TOKFILE, "w", encoding="utf-8") as f:
-        f.write(data)
-    print(f"✓ 已切到 {name}  ({_email(TOKFILE)})")
+    try:
+        import keyring
+        keyring.set_password(KEYRING_SERVICE, KEYRING_USER, data)
+        print(f"✓ 已切到 {name}（钥匙串）")
+    except Exception as e:
+        print(f"❌ 写钥匙串失败：{e}")
+        return 1
     return 0
 
 

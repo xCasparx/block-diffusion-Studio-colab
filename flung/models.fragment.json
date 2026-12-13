@@ -1,0 +1,16 @@
+{
+  "_comment": "把这条合并进 webapp/models.json 的 models 数组。装好之后把 enabled 改成 true。",
+  "id": "flung",
+  "adapter": "flung",
+  "name": "FLUNG-8B（可选）",
+  "kind": "block-diffusion",
+  "block": 128,
+  "steps": 64,
+  "stream_steps": true,
+  "via": "exec",
+  "session": "seg",
+  "bin": "/content/bflung/bin/llama-flung-cli",
+  "gguf": "/content/models/FLUNG-8B-5.6G-Q5_K_M.gguf",
+  "enabled": false,
+  "note": "BFL 的块扩散：每块 128 个位置、64 步去噪。需要单独构建，见 flung/README.md"
+}

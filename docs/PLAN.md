@@ -74,7 +74,7 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 ---
 
-### P5 · 接入 FLUNG-8B（Black Forest Labs）
+### P5 · 接入 FLUNG-8B（Black Forest Labs）— 🧩 代码已就绪，待真机构建
 
 **为什么值得**：这是**块扩散最正统的实现** —— BFL 把 FLUX 的 flow matching 搬到文本，
 **块大小 128**（Clover 是 8、Basil 是 32），32~64 步去噪，**每步出 4.8~6.5 个 token**。
@@ -101,6 +101,21 @@ cmake -B build && cmake --build build --target llama-flung-cli llama-flung-serve
 
 **风险**：patch 基于特定 commit（`0a06981`），和我们现在用的 `4838ffb0` 不同 ——
 **要单独一份源码目录**，不能复用。
+
+**✅ 已完成（2026-12-13 22:50）**：`flung/` 独立模块
+
+| 文件 | 作用 |
+| --- | --- |
+| `flung/setup.sh` | 独立源码目录 + 打补丁 + 分段编译 + 下模型 |
+| `flung/adapter.py` | 适配器（有每步事件用事件，没有退回块级） |
+| `flung/stream_steps.py` | 可选：给 FLUNG 加每步输出（文本替换，幂等，带锚点自检） |
+| `flung/models.fragment.json` | 要合并的配置 |
+
+**隔离已验证**：`mv flung /tmp/` 后服务照常启动，模型列表少一个而已
+（`adapters/__init__.py` 用 try/except 导入，`models.json` 里 `enabled:false`）。
+
+**未验证**：没在真机上构建过。`setup.sh` 和 `stream_steps.py` 只做了语法检查，
+`stream_steps.py` 用假源码测过插入和幂等。
 
 ---
 

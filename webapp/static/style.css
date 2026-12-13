@@ -438,6 +438,12 @@ main {
   animation: land .3s var(--ease);
 }
 
+/* 引擎自报「这步变了」的 pending token：黄色下划线，区别于已定稿的琥珀 */
+.chip.pend.just {
+  box-shadow: inset 0 -2px 0 var(--warn);
+  animation: land .3s var(--ease);
+}
+
 @keyframes land {
   from { transform: translateY(-3px); box-shadow: inset 0 -2px 0 var(--accent),
                                             0 4px 10px rgba(232, 163, 61, .35); }

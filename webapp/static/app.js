@@ -82,9 +82,11 @@ function renderStep(ev) {
   cands.forEach((c, i) => {
     const chip = document.createElement('span');
     const ok = c.state === 'accept';
-    // 上一步还是 pending、这一步 accept -> 就是「这步刚定稿的」
+    // 「这步刚定稿的」有两种来源：
+    //   ① 通用：上一步还是 pending、这一步 accept（Clover / Basil）
+    //   ② 引擎自报：cand.chg = 1（FLUNG，块内所有位置同时在变）
     const prev = prevCands[i];
-    const just = ok && prev && prev.state !== 'accept';
+    const just = (ok && prev && prev.state !== 'accept') || c.chg === 1;
     chip.className = 'chip ' + (ok ? 'ok' : c.state === 'pending' ? 'pend' : 'bad')
                    + (just ? ' just' : '');
     if (c.x === '' || c.x === '\n') {

@@ -14,6 +14,7 @@
 | **Clover-35B-A3B** | 35B / 3B 激活 | 块扩散（block 8） | **13.5 tok/s** | ✅ 完整可用 |
 | **Basil-1B-TSD** | 1B | 块扩散（block 32） | **7.3 tok/s** | ✅ 完整可用 |
 | `mock` | — | 回放固定轨迹 | 即时 | 演示 / 测客户端 |
+| `FLUNG-8B`（可选） | 7.9B | 块扩散（block 128） | 待测 | 🧩 独立模块，见 [flung/](flung/) |
 
 ### 为什么 ZAYA 的 BD 不可行
 
@@ -112,6 +113,7 @@ artifacts/       CUDA 构建产物（34.9 MB，10 秒恢复）
 | 文件 | 内容 |
 | --- | --- |
 | [docs/PLAN.md](docs/PLAN.md) | **当前计划与已完成清单**（唯一权威的进度记录） |
+| [flung/README.md](flung/README.md) | **FLUNG-8B 可选模块**（可整体删除） |
 | [docs/BUILD-SPEED.md](docs/BUILD-SPEED.md) | 编译速度实测：ninja 快 2.5×、分段编译、CUDA 41 分钟 |
 | [docs/QUALITY-FIX.md](docs/QUALITY-FIX.md) | 输出退化重重复的根因：每块去噪步数太少 |
 | [docs/COLAB-CLI.md](docs/COLAB-CLI.md) | Colab CLI 用法与六个坑 |

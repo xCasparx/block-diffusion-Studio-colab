@@ -43,15 +43,15 @@
       "adapter": "clover",
       "name": "Clover-35B-A3B",
       "note": "区块扩散：每块反复去噪，按置信度逐步定稿",
-      "bin": "/content/clover-app/bd",
-      "bin_dir": "/content/clover-app",
+      "bin": "/content/bd",
+      "bin_dir": "/content/build/bin",
       "gguf": "/content/models/clover.gguf",
       "block": 8,
       "enabled": true,
       "via": "colab",
       "session": "zaya",
       "env": {
-        "LD_LIBRARY_PATH": "/content/clover-app/llama-b13171:/usr/local/cuda-13.0/lib64"
+        "LD_LIBRARY_PATH": "/content/build/bin"
       }
     }
   ]

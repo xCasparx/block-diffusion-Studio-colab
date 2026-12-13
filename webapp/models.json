@@ -17,7 +17,9 @@
         "/usr/local/cuda-13.0/lib64"
       ],
       "mode": "double",
-      "ctx": 2048
+      "ctx": 2048,
+      "via": "colab",
+      "session": "zaya"
     },
     {
       "id": "basil",
@@ -28,7 +30,12 @@
       "mode": "prefix_eb",
       "precision": "bf16",
       "block": 32,
-      "enabled": true
+      "enabled": true,
+      "via": "colab",
+      "session": "zaya",
+      "env": {
+        "PYTHONPATH": "/content/basil/src"
+      }
     },
     {
       "id": "clover",

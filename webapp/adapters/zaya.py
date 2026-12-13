@@ -60,6 +60,7 @@ class ZayaAdapter(Adapter):
         self.start_clock()
         yield self.meta_event()
 
+        cmd = self.wrap(cmd)
         try:
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

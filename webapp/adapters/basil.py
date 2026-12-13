@@ -38,7 +38,9 @@ class BasilAdapter(Adapter):
     def generate(self, prompt: str, n: int) -> Iterator[dict]:
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         engine = self.cfg.get("engine") or os.path.join(here, "engines", "basil_run.py")
-        py = self.cfg.get("python") or sys.executable
+        # 远端执行时要用远端解释器，不能用本地 sys.executable
+        remote = (self.cfg.get("via") or "").lower() == "colab"
+        py = self.cfg.get("python") or ("python3" if remote else sys.executable)
 
         cmd = [
             py, engine,
@@ -53,6 +55,7 @@ class BasilAdapter(Adapter):
         self.start_clock()
         yield self.meta_event()
 
+        cmd = self.wrap(cmd)
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, bufsize=1)

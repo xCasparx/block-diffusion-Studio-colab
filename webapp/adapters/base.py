@@ -74,6 +74,24 @@ class Adapter:
         """生成。必须 yield meta/step/commit/done。"""
         raise NotImplementedError
 
+    # ── 远程执行 ──────────────────────────────────────────────
+    def wrap(self, cmd: list) -> list:
+        """把命令包成「在 Colab 会话里跑」。
+
+        models.json 里写 "via": "colab", "session": "zaya"，
+        命令就会变成 `colab ssh -s zaya -- <cmd...>`。
+        好处：stdout 直接流回来，不用端口转发、不用 SSH 隧道。
+        """
+        env = self.cfg.get("env") or {}
+        inner = [str(c) for c in cmd]
+        if env:
+            # `env K=V ... cmd` —— 远端 shell 会正确解析
+            inner = ["env"] + [f"{k}={v}" for k, v in env.items()] + inner
+        if (self.cfg.get("via") or "").lower() != "colab":
+            return inner
+        sess = self.cfg.get("session") or "zaya"
+        return ["colab", "ssh", "-s", sess, "--"] + inner
+
     # ── 工具 ──────────────────────────────────────────────────
     def meta_event(self) -> dict:
         return {

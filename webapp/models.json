@@ -35,7 +35,8 @@
       "session": "zaya",
       "env": {
         "PYTHONPATH": "/content/basil/src"
-      }
+      },
+      "engine": "/content/bds/webapp/engines/basil_run.py"
     },
     {
       "id": "clover",

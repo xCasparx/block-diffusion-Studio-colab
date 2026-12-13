@@ -151,6 +151,7 @@ function generate(prompt, n, model) {
 }
 
 async function loadModels() {
+  // 返回 promise，供 ?auto=1 等待
   try {
     const r = await fetch('/api/models');
     const data = await r.json();
@@ -187,4 +188,14 @@ $('model').addEventListener('change', () => {
 });
 
 $('prompt').value = 'Write a Python function that checks whether a number is prime.';
-loadModels();
+loadModels().then(() => {
+  // ?auto=1&model=basil&n=64 —— 打开就自动跑一次（演示/截图用）
+  const q = new URLSearchParams(location.search);
+  if (q.get('auto') === '1') {
+    const m = q.get('model');
+    if (m && [...$('model').options].some((o) => o.value === m)) $('model').value = m;
+    const n = parseInt(q.get('n') || '64', 10);
+    $('n').value = n;
+    setTimeout(() => generate($('prompt').value, n, $('model').value), 150);
+  }
+});

@@ -54,6 +54,11 @@ class CloverAdapter(Adapter):
         self.start_clock()
         yield self.meta_event()
 
+        # 常驻模式：模型只加载一次（实测加载 102s、生成 0.9s，所以这个很重要）
+        if self.cfg.get("persistent"):
+            yield from self._generate_persistent(prompt, n)
+            return
+
         cmd = [
             self.cfg["bin"],
             "-m", self.cfg["gguf"],
@@ -124,3 +129,55 @@ class CloverAdapter(Adapter):
         tps = engine_tps if engine_tps else round(n_tok / el, 1)
         yield {"t": "done", "tokens": n_tok, "sec": round(el, 2),
                "steps": n_step, "tok_s": round(tps, 1)}
+
+    # ── 常驻模式 ──────────────────────────────────────────
+    _sessions: dict = {}          # bin+gguf -> ServeSession（类级，跨请求复用）
+
+    def _session(self):
+        from .serve_session import ServeSession
+        key = (self.cfg["bin"], self.cfg["gguf"], self.cfg.get("steps_pb"))
+        sess = CloverAdapter._sessions.get(key)
+        if sess is None or not sess.alive():
+            inner = [
+                self.cfg["bin"], "-m", self.cfg["gguf"],
+                "--serve", "--stream", "--stream-steps",
+                "--block", str(self.cfg.get("block", 8)),
+                "--steps", str(self.cfg.get("steps_pb", 8)),
+                "-n", str(self.cfg.get("n_default", 256)),
+                "-ngl", str(self.cfg.get("ngl", 99)),
+            ]
+            env = dict(os.environ)
+            env.update({k: str(v) for k, v in (self.cfg.get("env") or {}).items()})
+            sess = ServeSession(self.wrap(inner), env, name="clover")
+            CloverAdapter._sessions[key] = sess
+        return sess
+
+    def _generate_persistent(self, prompt: str, n: int) -> Iterator[dict]:
+        sess = self._session()
+        n_tok = 0
+        n_step = 0
+        tps = None
+        for ev in sess.ask(prompt):
+            t = ev.get("t")
+            if t == "step":
+                n_step += 1
+                yield {"t": "step", "i": ev.get("i", n_step),
+                       "blk": ev.get("blk"), "cands": ev.get("cands", [])}
+            elif t == "commit":
+                n_tok += 1
+                yield {"t": "commit", "x": ev.get("x", "")}
+            elif t == "done_raw":
+                e = ev["ev"]
+                if e.get("text"):
+                    yield {"t": "commit", "x": e["text"]}
+                    n_tok = max(n_tok, int(e.get("tokens", 0)))
+                sec = float(e.get("seconds", 0) or 0)
+                if sec > 0 and e.get("tokens"):
+                    tps = round(int(e["tokens"]) / sec, 1)
+            elif t == "error":
+                yield ev
+                return
+
+        el = max(self.elapsed(), 1e-6)
+        yield {"t": "done", "tokens": n_tok, "sec": round(el, 2),
+               "steps": n_step, "tok_s": tps or round(n_tok / el, 1)}

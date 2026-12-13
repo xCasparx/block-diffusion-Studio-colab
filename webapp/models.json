@@ -18,7 +18,7 @@
       ],
       "mode": "double",
       "ctx": 2048,
-      "via": "colab",
+      "via": "exec",
       "session": "zaya"
     },
     {
@@ -31,7 +31,7 @@
       "precision": "bf16",
       "block": 32,
       "enabled": true,
-      "via": "colab",
+      "via": "exec",
       "session": "zaya",
       "env": {
         "PYTHONPATH": "/content/basil/src"
@@ -48,7 +48,7 @@
       "gguf": "/content/models/clover.gguf",
       "block": 8,
       "enabled": true,
-      "via": "colab",
+      "via": "exec",
       "session": "zaya",
       "env": {
         "LD_LIBRARY_PATH": "/content/bcpu/bin"

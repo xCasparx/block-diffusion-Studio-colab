@@ -87,10 +87,26 @@ class Adapter:
         if env:
             # `env K=V ... cmd` —— 远端 shell 会正确解析
             inner = ["env"] + [f"{k}={v}" for k, v in env.items()] + inner
-        if (self.cfg.get("via") or "").lower() != "colab":
-            return inner
+        via = (self.cfg.get("via") or "").lower()
         sess = self.cfg.get("session") or "zaya"
-        return ["colab", "ssh", "-s", sess, "--"] + inner
+        if via == "colab":
+            return ["colab", "ssh", "-s", sess, "--"] + inner
+
+        if via == "exec":
+            # 走内核而不是 SSH：`colab ssh` 一次只能一个连接（429），
+            # `colab exec` 没这个限制，更适合「服务器反复起子进程」的场景。
+            import os as _os
+            import tempfile
+            code = (
+                "import subprocess, sys\n"
+                f"subprocess.run({inner!r}, stdout=sys.stdout, stderr=sys.stderr)\n"
+            )
+            fd, path = tempfile.mkstemp(prefix="studio_cmd_", suffix=".py")
+            with _os.fdopen(fd, "w") as f:
+                f.write(code)
+            return ["colab", "exec", "-s", sess, "-f", path, "--timeout", "0"]
+
+        return inner
 
     # ── 工具 ──────────────────────────────────────────────────
     def meta_event(self) -> dict:

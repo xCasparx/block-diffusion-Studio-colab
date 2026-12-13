@@ -294,3 +294,48 @@ CPU-only 构建 llama.cpp：**约 12 分钟**（`-DGGML_CUDA=OFF`，`-j4`）。
 | 接入 Basil-1B-TSD | T4 上 11.4 tok/s，tpf 3.85 |
 | 多帳號 Colab 管理 | `tools/colab_acct.py` + `oauth_login.py` |
 | CLI 驅動替代 GUI | `tools/colab_run.sh` |
+
+---
+
+## 2026-12-13 17:50 —— 账号切换真根因 + 传输方式重构
+
+### 根因：token 存在 macOS 钥匙串，不在文件里
+
+用户质疑「你是不是把三个账号都打开了」，查证后发现**更严重的问题：账号切换从来没生效过**。
+
+```
+KEYRING_SERVICE_NAME = "google-colab-cli"
+KEYRING_USERNAME     = "oauth_token"
+LEGACY_TOKEN_PATH    = ~/.config/colab-cli/token.json
+    # "Plaintext token location used before tokens moved to the keyring. Read once"
+```
+
+**新版 colab CLI 把 token 存在系统钥匙串，`token.json` 只是旧版迁移路径、只读一次。**
+所以所有「写文件切账号」都是静默无效的 —— 一直在用 acct1，那些
+`Service Unavailable` 全是 acct1 的额度问题，跟 acct3/acct4 无关。
+
+**改成 `keyring.set_password('google-colab-cli','oauth_token', json)` 后，
+acct3 立刻拿到了 T4。** 用户判断是对的。
+
+### 传输方式：`colab ssh` → `colab exec`
+
+**`colab ssh` 一次只允许一个连接**，服务器反复起子进程时必然撞
+`Already-active SSH session (HTTP 429)`。清本地进程没用（锁在服务端），
+只能重启 runtime。
+
+**改用 `colab exec -s SESS -f script.py`：走内核，没有连接数限制。**
+
+坑：ipykernel 的 stdout 没有 `fileno()`，不能 `subprocess.run(stdout=sys.stdout)`，
+要改成管道逐行转发。
+
+### 现在全部打通
+
+```
+本地 OpenAI API  →  colab exec  →  Colab GPU 上的 Clover/Basil  →  SSE 流回
+```
+
+实测：
+- `POST /v1/chat/completions` → `{"content":"<think>\nThe user said me to say"}`
+- 界面：4 步块内去噪，5/8 → 8/8，正文按块出现
+
+**Clover 在 CPU 上只有 0.1 tok/s（14 token / 97 秒）** —— 要实时必须编 CUDA。

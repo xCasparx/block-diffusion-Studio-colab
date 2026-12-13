@@ -57,8 +57,10 @@ function renderStep(ev) {
   head.className = 'step-head';
   const cands = ev.cands || [];
   const acc = cands.filter((c) => c.state === 'accept').length;
+  const blkTag = (ev.blk != null && ev.blk >= 0)
+    ? `<span class="blk">b${ev.blk}</span>` : '';
   head.innerHTML =
-    `<span class="idx">#${ev.i}</span>` +
+    `<span class="idx">#${ev.i}</span>` + blkTag +
     `<span class="ratio">${acc}/${cands.length}</span>`;
   row.appendChild(head);
 

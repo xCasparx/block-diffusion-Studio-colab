@@ -78,7 +78,7 @@ class BasilAdapter(Adapter):
             if t == "step":
                 n_step += 1
                 yield {"t": "step", "i": ev.get("i", n_step),
-                       "cands": ev.get("cands", [])}
+                       "blk": ev.get("blk"), "cands": ev.get("cands", [])}
             elif t == "commit":
                 n_tok += 1
                 yield {"t": "commit", "x": ev.get("x", "")}

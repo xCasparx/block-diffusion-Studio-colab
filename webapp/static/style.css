@@ -171,13 +171,17 @@ main {
 }
 
 .step-head {
-  flex: 0 0 68px;
+  flex: 0 0 86px;
   display: flex; align-items: baseline; gap: 6px;
   font: 11px/1.5 var(--mono);
   padding-top: 3px;
 }
 
 .step-head .idx { color: var(--dimmer); }
+.step-head .blk {
+  color: var(--accent); opacity: .75;
+  font-size: 10px;
+}
 .step-head .ratio { color: var(--dim); font-variant-numeric: tabular-nums; }
 
 .step-body {

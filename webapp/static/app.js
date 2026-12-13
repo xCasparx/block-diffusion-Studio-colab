@@ -30,9 +30,11 @@ const KIND_LABEL = {
 function setStat(id, v) { $(id).textContent = v; }
 
 let lastBlk = null;   // 上一行的块号，用于画块分隔线
+let prevCands = [];   // 上一步的候选状态，用来标出「这步刚定稿的」
 
 function reset() {
   lastBlk = null;
+  prevCands = [];
   out.innerHTML = '';
   stepsEl.innerHTML = '';
   committed = 0;
@@ -65,19 +67,26 @@ function renderStep(ev) {
   head.className = 'step-head';
   const cands = ev.cands || [];
   const acc = cands.filter((c) => c.state === 'accept').length;
+  const pct = cands.length ? (acc / cands.length) * 100 : 0;
   const blkTag = (ev.blk != null && ev.blk >= 0)
     ? `<span class="blk">b${ev.blk}</span>` : '';
+  // 块内进度条：比 6/8 这种数字更一眼看懂
   head.innerHTML =
     `<span class="idx">#${ev.i}</span>` + blkTag +
-    `<span class="ratio">${acc}/${cands.length}</span>`;
+    `<span class="ratio">${acc}/${cands.length}</span>` +
+    `<span class="bar"><i style="width:${pct}%"></i></span>`;
   row.appendChild(head);
 
   const body = document.createElement('div');
   body.className = 'step-body';
-  cands.forEach((c) => {
+  cands.forEach((c, i) => {
     const chip = document.createElement('span');
     const ok = c.state === 'accept';
-    chip.className = 'chip ' + (ok ? 'ok' : c.state === 'pending' ? 'pend' : 'bad');
+    // 上一步还是 pending、这一步 accept -> 就是「这步刚定稿的」
+    const prev = prevCands[i];
+    const just = ok && prev && prev.state !== 'accept';
+    chip.className = 'chip ' + (ok ? 'ok' : c.state === 'pending' ? 'pend' : 'bad')
+                   + (just ? ' just' : '');
     if (c.x === '' || c.x === '\n') {
       chip.classList.add('empty');
       chip.textContent = c.x === '\n' ? '⏎' : '·';
@@ -96,6 +105,7 @@ function renderStep(ev) {
     }
   });
   row.appendChild(body);
+  prevCands = cands;
 
   stepsEl.appendChild(row);
   stepsEl.scrollTop = stepsEl.scrollHeight;

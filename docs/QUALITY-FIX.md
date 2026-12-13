@@ -65,3 +65,21 @@ I should provide a simple, clear implementation with:
 ```
 
 适配器会自动加 `--steps 8`。
+
+---
+
+## 界面参考：FLUNG-8B 的官方演示
+
+BFL 的 demo（`spaces/black-forest-labs/flung-8b`）对块扩散的可视化做得很好。
+**学了三个想法，没抄实现：**
+
+| 他们的做法 | 我们的实现 |
+| --- | --- |
+| 每个 token 用透明度编码置信度（CSS 变量 `--c`） | 暂未做 —— 需要引擎吐 confidence |
+| 「这一步变了的 token」用底部描边标出 | ✅ **纯前端 diff 实现**：上一步 pending、这步 accept → 加琥珀下划 |
+| 64 个细刻度条表示整块填充进度 | ✅ 每行一条 46px 进度条 |
+| 图例用色块说明状态 | ✅ 时间线顶部图例 |
+| 空状态用虚线框 + 斜纹底 | ✅ 借鉴形式，用我们的配色 |
+
+**没抄的**：他们的米白/紫罗兰配色、Gradio 结构、整体布局。
+我们保持暖炭 + 琥珀的仪器感。

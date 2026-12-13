@@ -74,6 +74,36 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 ---
 
+### P5 · 接入 FLUNG-8B（Black Forest Labs）
+
+**为什么值得**：这是**块扩散最正统的实现** —— BFL 把 FLUX 的 flow matching 搬到文本，
+**块大小 128**（Clover 是 8、Basil 是 32），32~64 步去噪，**每步出 4.8~6.5 个 token**。
+可视化的观赏性是现有三个模型里最强的。
+
+**模型**：`black-forest-labs/flung-8b`，7.9B（含 embedding 9.0B），Qwen3 tokenizer，
+CC BY-NC 4.0（**仅限非商用研究**）。
+
+**关键障碍：原版 llama.cpp 跑不了。**
+
+```bash
+git clone https://github.com/ggml-org/llama.cpp && cd llama.cpp
+git checkout 0a06981
+curl -LO https://huggingface.co/therealluro/Luro-FLUNG-8B-Heretic-GGUF/resolve/f2ea354102aa4dd6c5897705cc58870ecbf0503d/llama.cpp-flung.patch
+git apply llama.cpp-flung.patch
+cmake -B build && cmake --build build --target llama-flung-cli llama-flung-server
+```
+
+**接入路径（比 Clover 简单）**：`llama-flung-server` **自带 OpenAI 兼容 API**，
+所以不需要写适配器 —— 让我们的 server 转发过去就行。
+
+**成本**：再编一次 llama.cpp（约 45 分钟，按分段编译的做法）+ 下 5.6~7.6 GB 模型。
+**T4 显存**：Q5_K_M 5.6 GB，KV cache 0.49 MB/token，15 GB 够用。
+
+**风险**：patch 基于特定 commit（`0a06981`），和我们现在用的 `4838ffb0` 不同 ——
+**要单独一份源码目录**，不能复用。
+
+---
+
 ### P4 · ZAYA 的 AR 速度再压榨
 
 现在 500 tok/s 已接近 T4 极限（prefill 480ms 偏慢，可以试 CUDA graph）。

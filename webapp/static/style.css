@@ -233,7 +233,13 @@ main {
   color: var(--dimmer);
   font: 12.5px/1.8 var(--sans);
   display: block;
-  max-width: 30em;
+  margin: 18px 4px;
+  padding: 26px 18px;
+  text-align: center;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  background: repeating-linear-gradient(
+    135deg, rgba(255, 245, 230, .015) 0 6px, transparent 6px 12px);
 }
 
 /* 空状态：水平居中 + 略高于中线，像一个欢迎页 */
@@ -276,6 +282,32 @@ main {
   background: var(--panel);
   border-left: 1px solid var(--line);
 }
+
+/* 图例：用色块代替一句话解释 */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 0 20px 10px;
+  font: 11px var(--sans);
+  color: var(--dimmer);
+  flex: none;
+}
+
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+
+.legend .sw {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.legend .sw.ok    { background: rgba(110, 207, 142, .35); border: 1px solid rgba(110, 207, 142, .5); }
+.legend .sw.just  { background: rgba(110, 207, 142, .35); border: 1px solid rgba(110, 207, 142, .5);
+                    box-shadow: inset 0 -2px 0 var(--accent); }
+.legend .sw.pend  { background: rgba(232, 197, 71, .2); border: 1px solid rgba(232, 197, 71, .3); }
+.legend .sw.empty { background: rgba(255, 245, 230, .05); border: 1px solid var(--line-2); }
 
 .steps {
   flex: 1;
@@ -335,6 +367,24 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+/* 块内进度条：宽 46px，填充用琥珀 */
+.step-head .bar {
+  display: block;
+  width: 46px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(255, 245, 230, .09);
+  overflow: hidden;
+}
+
+.step-head .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width .25s var(--ease);
+}
+
 .step-body {
   display: flex;
   flex-wrap: wrap;
@@ -380,6 +430,19 @@ main {
 }
 
 .chip.fading { opacity: .34; }
+
+/* 这步刚定稿的 token：底部描边 + 浮起，区别于早就定稿的 */
+.chip.just {
+  box-shadow: inset 0 -2px 0 var(--accent),
+              0 1px 6px rgba(232, 163, 61, .18);
+  animation: land .3s var(--ease);
+}
+
+@keyframes land {
+  from { transform: translateY(-3px); box-shadow: inset 0 -2px 0 var(--accent),
+                                            0 4px 10px rgba(232, 163, 61, .35); }
+  to   { transform: none; }
+}
 
 .chip .score {
   font-style: normal;

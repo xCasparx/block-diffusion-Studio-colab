@@ -125,9 +125,10 @@ REGISTRY = {..., "mine": MyAdapter}
 
 | 模型 | 類型 | 狀態 | T4 實測 |
 | --- | --- | --- | --- |
-| ZAYA1.5-8B-Diffusion | 自投機 | ✅ 已接 | 500 tok/s（AR 穩態） |
-| **Basil-1B-TSD** | **區塊擴散** | ✅ **已接** | **11.4 tok/s，tpf=3.85** |
-| Clover-35B-A3B | 區塊擴散 | ⚠️ 接口就緒，需要 `bd.cpp` 加 `--stream-steps` | — |
+| ZAYA1.5-8B-Diffusion | 自投機 | ⚠️ **僅 AR 可用**（GGUF 缺擴散頭） | 500 tok/s（AR） |
+| **Basil-1B-TSD** | 區塊擴散 | ✅ 完整可用 | 7.3 tok/s，tpf 3.85 |
+| **Clover-35B-A3B** | 區塊擴散 | ✅ **完整可用** | **13.5 tok/s** |
+| `mock` | 回放 | ✅ 演示/測客戶端 | 即時 |
 
 ### Basil-1B-TSD 接線筆記
 
@@ -146,11 +147,20 @@ python3 webapp/engines/basil_run.py --prompt "What is 17*23?" --n 64
 safetensors/huggingface-hub 在 Colab 上都现成。
 
 **T4 上 bf16 不是原生支持**（SM75），会打印警告但能跑，只是慢：
-H200 上 903 tok/s → T4 上 11.4 tok/s（约 80 倍差距，主要是 bf16 模拟 + Triton 内核不优化 SM75）。
+H200 上 903 tok/s → **T4 上 7~11 tok/s**（视输出长度，短输出摊薄加载开销后偏高）。
+约 80~120 倍差距，主要是 T4 没有原生 bf16（SM75）+ Triton 内核不针对它优化。
 
-**為什麼 Clover 還不能跑**：現在 `bd.cpp --stream` 只在每塊定稿後吐一行，
-看不到塊內的去噪過程。而塊內過程恰恰是塊擴散最該展示的東西
-（同一個位置在幾步之間怎麼從亂碼變成確定的 token）。
+### Clover 的块内过程怎么来的
+
+给 `bd.cpp` 加了 `--stream-steps`（约 40 行）：每步去噪吐一行
+```json
+{"t":"step","i":2,"blk":1,"cands":[{"x":"<think>","state":"accept"},...]}
+```
+`state=accept` 已定稿、`pending` 还是 mask。
+
+**关键参数 `--steps 8`**：默认每块只去噪 2 步，质量会崩
+（输出 `ocumentedocumented` 这种重复）。8 步是甜蜜点，32 步没有更好。
+代价是速度从 19.4 降到 13.5 tok/s。详见 [../docs/QUALITY-FIX.md](../docs/QUALITY-FIX.md)。
 
 ## 本地看界面（不需要模型）
 

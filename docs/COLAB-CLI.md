@@ -52,14 +52,26 @@ bash tools/colab_run.sh bench/all_in_one.py zaya
 
 做四件事：建 T4 会话 → 上传脚本 → `colab exec` 执行（`--timeout 0` 不限时）→ 停会话。
 
+### ⚠️ 传输方式：用 `exec`，不要用 `ssh`
+
+| 方式 | 限制 | 用途 |
+| --- | --- | --- |
+| `colab ssh -- CMD` | **一次只能一个连接**，反复起子进程必撞 429 | 一次性命令 |
+| **`colab exec -f script.py`** | 走内核，无连接数限制 | **服务器反复起子进程** |
+
+工作台（`webapp/`）用的是 `exec`。`models.json` 里写 `"via": "exec"`。
+
+**429 的坑**：撞上之后清本地进程没用（锁在服务端），只能重启 runtime。
+所以一开始就别用 ssh 做高频传输。
+
 **加 `--keep` 保留会话**（多次执行省去重建）。
 
 ## 常用命令
 
 ```bash
 colab sessions                 # 列会话
-colab exec -s zaya -f x.py --timeout 0    # 在已有会话跑
-colab stop zaya                # 停
+colab exec -s SESS -f x.py --timeout 0    # 在已有会话跑
+colab stop -s SESS             # 停
 colab ls -s zaya               # 列文件
 colab download -s zaya /content/out.json .  # 下载结果
 ```

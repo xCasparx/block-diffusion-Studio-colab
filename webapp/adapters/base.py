@@ -38,6 +38,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from typing import Iterator
 
@@ -88,7 +89,11 @@ class Adapter:
             # `env K=V ... cmd` —— 远端 shell 会正确解析
             inner = ["env"] + [f"{k}={v}" for k, v in env.items()] + inner
         via = (self.cfg.get("via") or "").lower()
-        sess = self.cfg.get("session") or "zaya"
+        # 会话名优先级：环境变量 > models.json > 默认。
+        # 硬编码会话名很脆（会话改名后整个服务 500，踩过），所以留了 env 覆盖。
+        sess = (os.environ.get("COLAB_SESSION")
+                or self.cfg.get("session")
+                or "colab")
         if via == "colab":
             return ["colab", "ssh", "-s", sess, "--"] + inner
 

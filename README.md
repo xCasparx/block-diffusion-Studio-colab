@@ -1,70 +1,124 @@
-# Block Diffusion Studio · Colab
+# Block Diffusion Studio
 
-在**免费 Colab T4（15 GB）**上跑三个**块扩散 / 自投机**语言模型，带一个统一的网页界面。
+**一个通用的扩散模型工作台**：本地网页 + OpenAI 兼容 API，后端跑在 Colab T4 上。
 
-| 模型 | 参数 | 解码方式 | T4 状态 |
-| --- | --- | --- | --- |
-| **Clover-35B-A3B** | 35B / 3B 激活 | 块扩散（自写解码器） | ✅ 已验证 |
-| **ZAYA1.5-8B-Diffusion** | 8.8B / 1.3B 激活 | 自投机（8 验证位 + 16 mask 位） | 🔬 调研中 |
-| **basil-1b-tsd** | 1B | 均匀态块扩散（block 32） | 📋 待接入 |
-
-**完整调研见 [docs/RESEARCH.md](docs/RESEARCH.md)** —— 三个模型在 T4 上能不能跑 BD、各自的瓶颈、实现路径。
+加新模型只要写一个适配器（约 40 行），前端一行不用改。
 
 ---
 
-## 为什么值得做
+## 当前状态（2026-12-13）
 
-**块扩散（block diffusion）理论上能一次前向出多个 token**，但实际能不能提速，
-取决于三个东西：
+| 模型 | 参数 | 解码方式 | T4 速度 | 状态 |
+| --- | --- | --- | ---: | --- |
+| **ZAYA1.5-8B-Diffusion** | 8.8B / 1.3B 激活 | 自投机（16 mask 位） | **500 tok/s**（AR） | ⚠️ **只有 AR 可用**，BD 不可行 |
+| **Clover-35B-A3B** | 35B / 3B 激活 | 块扩散（block 8） | **13.5 tok/s** | ✅ 完整可用 |
+| **Basil-1B-TSD** | 1B | 块扩散（block 32） | **7.3 tok/s** | ✅ 完整可用 |
+| `mock` | — | 回放固定轨迹 | 即时 | 演示 / 测客户端 |
 
-1. **模型本身训练时是否支持块内并行**（Clover 和 basil 支持，ZAYA 是另一种机制）
-2. **硬件是否被 launch 开销主导**（T4 是，5720 次 kernel/步 × 4.5μs ≈ 26ms）
-3. **精度是否够**（3 bit 级不足以支撑块内联合预测，实测过）
+### 为什么 ZAYA 的 BD 不可行
 
-**这个仓库把三个模型放在同一个界面上，用同一套方法测，给出可比的结论。**
+**不是算法问题，是权重不在。** 用 HTTP Range 读了 ZAYA 的 Q4_K_M GGUF 头，手写解析：
+
+```
+version=3  tensors=1163  kv=40
+含 diffusion/draft/markov 的: 0
+```
+
+而原始 BF16 权重里有 `diffusion_markov_head`（rank-256）、`diffusion_output_layer`、
+`draft-heads.safetensors`（**1.34 GB**，官方说「扩散草稿头另计 0.67B」）。
+**转 GGUF 时整条扩散输出通路被丢掉了。**
+
+官方也只支持 vLLM 的 `zaya` 镜像，且要求 Blackwell / H200 —— **T4 不在名单**。
+
+**所以 ZAYA 的定位是「一个很快的普通 AR 模型」，不是块扩散。**
+详见 [docs/ZAYA-BD-DESIGN.md](docs/ZAYA-BD-DESIGN.md)。
 
 ---
 
-## 三个模型的定位
+## 快速开始
 
-### Clover-35B-A3B（已验证）
+```bash
+# 1. 起服务（本地）
+cd webapp && python3 server.py --port 8060
 
-- **块扩散**，block=2/3，24~31 tok/s
-- 实测 b2 是 4/4 提示词可靠、2048 token 仍干净；b3 快 30% 但只有 2/4
-- **已在 [clover-35b-colab](https://github.com/xCasparx/clover-35b-colab) 完整验证**
+# 2. 打开界面
+open http://127.0.0.1:8060
 
-### ZAYA1.5-8B-Diffusion（调研中）
+# 3. 或者用 OpenAI 客户端
+python3 -c "
+from openai import OpenAI
+c = OpenAI(base_url='http://127.0.0.1:8060/v1', api_key='EMPTY')
+print(c.chat.completions.create(model='clover',
+      messages=[{'role':'user','content':'Write a prime checker'}]).choices[0].message.content)
+"
+```
 
-- **不是块扩散，是「自投机」**：同一套权重一次前向草拟 7 个 token 并因果验证
-- **输出分布与 AR 完全一致（无损）**，不像 Clover 会退化
-- 8.8B / 1.3B 激活，SWE-bench 61.1%（比 Clover 强很多）
-- **官方 vLLM 只支持 Blackwell/H200**，T4 够不着
-- **GGUF 只能跑 AR**（官方明说 diffusion 未支持）
-- **但**：训练时用了「fully masked blocks 的交叉熵 + 块内双向」→ 基础权重会块扩散
-- **待验证**：能不能用 mask 位 + `causal_attn=false` 自己接出 BD
+**没有 GPU 也能试**：`model='mock'` 不加载任何模型，回放一段固定的块扩散轨迹。
 
-### basil-1b-tsd（待接入）
+---
 
-- **真块扩散**：uniform-state，block 32，每块从随机 token 开始细化
-- 1B 参数，**bf16 在任意 CUDA GPU 上可跑**（T4 可以）
-- 官方 Python 引擎（`basil-infer`），不是 llama.cpp
-- TSD = 把「提交时的分布」蒸馏到「早期去噪步」→ 并行接受率 +11~17%
-- **领域窄**：只会数学和代码，英文
+## 架构
+
+```
+┌─────────────────────────┐        ┌──────────────────────────┐
+│ 本地：server.py          │        │ Colab T4                 │
+│  · 网页（步骤时间线）     │  exec  │  · Clover  /content/bd    │
+│  · /v1/chat/completions │ ─────► │  · Basil   basil_infer    │
+│  · /api/gen（SSE）       │ ◄───── │  · ZAYA    zaya-bd        │
+└─────────────────────────┘  stdout└──────────────────────────┘
+```
+
+**传输用 `colab exec`（走内核），不是 `colab ssh`** ——
+后者一次只允许一个连接，服务器反复起子进程时必然撞 429。
+
+**统一事件协议**（前端只认这个）：
+
+| 事件 | 字段 |
+| --- | --- |
+| `meta` | `model, kind, block, unit, note` |
+| `step` | `i, blk, cands:[{x, state, score?}]` |
+| `commit` | `x` |
+| `stats` / `done` / `error` | 见 [webapp/README.md](webapp/README.md) |
+
+`state` 三态：`accept`（绿，已定稿）/ `pending`（黄，还在去噪）/ `reject`（灰淡出）。
 
 ---
 
 ## 目录
 
-| 路径 | 内容 |
+```
+webapp/          通用工作台（后端 + 前端 + 适配器）
+  adapters/      zaya / clover / basil / mock
+  engines/       basil_run.py（纯 PyTorch 模型的引擎封装）
+  models.json    模型清单（会话名可用 COLAB_SESSION 覆盖）
+app/zaya.cpp     ZAYA 的自投机解码器（AR 可用，BD 不可行）
+bench/           一次性诊断脚本（已归档到 archive/）
+tools/           Colab 账号管理 / 登录 / 运行
+docs/            见下
+artifacts/       CUDA 构建产物（34.9 MB，10 秒恢复）
+```
+
+## 文档
+
+| 文件 | 内容 |
 | --- | --- |
-| `docs/RESEARCH.md` | **三个模型的完整调研**：架构、显存、推理路径、风险 |
-| `bench/probe_zaya.py` | ZAYA 在 T4 上的 AR 速度探测 |
-| `app/` | 统一服务（待建） |
+| [docs/PLAN.md](docs/PLAN.md) | **当前计划与已完成清单**（唯一权威的进度记录） |
+| [docs/BUILD-SPEED.md](docs/BUILD-SPEED.md) | 编译速度实测：ninja 快 2.5×、分段编译、CUDA 41 分钟 |
+| [docs/QUALITY-FIX.md](docs/QUALITY-FIX.md) | 输出退化重重复的根因：每块去噪步数太少 |
+| [docs/COLAB-CLI.md](docs/COLAB-CLI.md) | Colab CLI 用法与六个坑 |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | 三个模型的调研记录（历史，部分结论已更新） |
+| [docs/ZAYA-BD-DESIGN.md](docs/ZAYA-BD-DESIGN.md) | ZAYA 块扩散的设计与失败分析（历史） |
 
 ---
 
-## 状态
+## 关键数字（备忘）
 
-**调研阶段。** 正在验证 ZAYA 在 T4 上的可行性和 basil 的接入成本。
-
-结论会写进 `docs/RESEARCH.md`，**包括走不通的路**——这个仓库的价值一半在「什么不行」。
+| 项 | 值 |
+| --- | --- |
+| ZAYA AR 稳态 | 2ms/token ≈ 500 tok/s |
+| Clover（CUDA，steps=8） | 13.5 tok/s |
+| Clover（CPU） | 0.1 tok/s |
+| Basil（T4，bf16） | 7.3 tok/s，tpf 3.85 |
+| CUDA 构建（ninja，分段） | 4 段共 ~70 分钟，产物 34.9 MB |
+| CPU 构建（ninja） | 4 分 45 秒 |
+| Colab 免费层 runtime 上限 | 持续高负载 40~60 分钟后被回收 |

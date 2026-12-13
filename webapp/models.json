@@ -1,11 +1,11 @@
 {
-  "_comment": "模型清单。加新模型就在 models 里加一条，adapter 指向 adapters/__init__.py 的 REGISTRY。",
+  "_comment": "模型清单。加新模型：写 adapters/xxx.py + 在 adapters/__init__.py 注册 + 这里加一条。会话名可用环境变量 COLAB_SESSION 覆盖（硬编码很脆，会话改名后整个服务会 500）。",
   "models": [
     {
       "id": "zaya",
       "adapter": "zaya",
       "name": "ZAYA1.5-8B-Diffusion",
-      "note": "自投机：一步填 16 个 mask 位，因果注意力验证",
+      "note": "自投机：一步填 16 个 mask 位（⚠️ GGUF 缺扩散头，BD 不可用，仅 AR 可用）",
       "bin": "/content/zaya/zaya-bd",
       "bin_dir": "/content/zaya/llama-b13171",
       "gguf": "/content/zaya/Zaya1.5-8B-Diffusion-Q4_K_M.gguf",
@@ -25,7 +25,7 @@
       "id": "basil",
       "adapter": "basil",
       "name": "Basil-1B-TSD",
-      "note": "1B 块扩散，每块 32 个 token 并行提交（纯 PyTorch，走 engines/basil_run.py）",
+      "note": "1B 块扩散，每块 32 个位置并行去噪；tpf 越高并行度越高",
       "ckpt": "Rhine-AI/basil-1b-tsd",
       "mode": "prefix_eb",
       "precision": "bf16",
@@ -42,7 +42,7 @@
       "id": "clover",
       "adapter": "clover",
       "name": "Clover-35B-A3B",
-      "note": "区块扩散：每块 8 个位置、8 步去噪，13.5 tok/s",
+      "note": "35B 块扩散，每块 8 个位置、8 步去噪（默认 2 步质量崩）",
       "bin": "/content/bd",
       "bin_dir": "/content/bcuda/bin",
       "gguf": "/content/models/clover.gguf",

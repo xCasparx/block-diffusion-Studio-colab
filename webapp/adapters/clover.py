@@ -60,12 +60,18 @@ class CloverAdapter(Adapter):
             "-p", prompt,
             "-n", str(n),
             "--block", str(self.cfg.get("block", 8)),
-            "--stream-steps",           # ← 需要 bd.cpp 支持
+            "--stream",          # 每块定稿后吐一行
+            "--stream-steps",    # 块内每步去噪都吐一行（可视化用）
         ]
+        if self.cfg.get("preview"):
+            cmd.append("--preview")
+        if self.cfg.get("steps_pb"):
+            cmd += ["--steps", str(self.cfg["steps_pb"])]
 
+        cmd = self.wrap(cmd)
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, bufsize=1, env=self._env())
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, bufsize=1)
         except Exception as e:
             yield {"t": "error", "msg": f"启动失败：{e}"}
             return
@@ -81,22 +87,26 @@ class CloverAdapter(Adapter):
             except Exception:
                 continue
 
-            if "cands" in ev:
+            t = ev.get("t")
+            if t == "step":
                 n_step += 1
-                yield {"t": "step", "i": n_step,
-                       "cands": [{"x": c.get("x", ""),
-                                  "state": c.get("state", "pending"),
-                                  "score": c.get("s")}
-                                 for c in ev["cands"]]}
-            if "block_done" in ev:
-                for piece in ev.get("pieces", []):
-                    n_tok += 1
-                    yield {"t": "commit", "x": piece}
+                yield {"t": "step", "i": ev.get("i", n_step),
+                       "blk": ev.get("blk"), "cands": ev.get("cands", [])}
+            elif t == "commit" or "text" in ev:
+                piece = ev.get("x") or ev.get("text") or ""
+                n_tok += 1
+                yield {"t": "commit", "x": piece}
+            elif t == "done":
+                yield {"t": "done", "tokens": ev.get("tokens", n_tok),
+                       "sec": ev.get("seconds"), "steps": n_step,
+                       "tok_s": round(n_tok / max(self.elapsed(), 1e-6), 1)}
+                proc.wait()
+                return
 
         rc = proc.wait()
         if rc != 0:
-            yield {"t": "error", "msg": f"引擎退出码 {rc}"}
-
-        el = max(time.time() - self._t0, 1e-6)
+            err = (proc.stderr.read() or "")[-400:]
+            yield {"t": "error", "msg": f"引擎退出码 {rc}：{err.strip()[:200]}"}
+        el = max(self.elapsed(), 1e-6)
         yield {"t": "done", "tokens": n_tok, "sec": round(el, 2),
                "steps": n_step, "tok_s": round(n_tok / el, 1)}

@@ -101,7 +101,43 @@ Clover 的 `draft` 模式做法和我們收斂到的設計一致：
 
 ---
 
-## P1 · 真機串起來（工作室能不能用）
+## ✅ P1 已完成（2026-12-13 14:38）
+
+**真機端到端跑通：本地 UI → `colab ssh` → 遠端 Basil-1B → SSE → 瀏覽器。**
+
+实测截图：
+```
+擴散模型工作室   [Basil-1B-TSD ▾] 區塊擴散     7.3 tok/s  14步
+輸出：<think> Okay, I need to write a Python function to check if a number is prime...
+      ...def is_prime(n): if n <= 1: return False; if n == 2: return True;
+      if n % 2 == 0: return False; max_divisor = int(n**0.5) + 1
+步驟時間線：#10 32/32  #11 32/32  #12 32/32  #13 32/32  #14 25/25
+完成 · 441 tok / 310.98s · 14 步
+```
+
+**架构：本地 UI + 远端引擎，不需要端口转发。**
+`models.json` 写 `"via":"colab","session":"zaya"`，适配器把命令包成
+`colab ssh -s zaya -- env PYTHONPATH=... python3 /content/bds/webapp/engines/basil_run.py`。
+
+### 踩到的坑（都会复发，记下来）
+
+| 坑 | 现象 | 解法 |
+| --- | --- | --- |
+| **SSH 隧道走不通** | `--proxy-mode` 报 `Permission denied (publickey)` | 放弃隧道，改用 `colab ssh -- CMD` 流式执行 |
+| **SSH 端点消失** | `Endpoint not found (HTTP 404): this runtime does not expose the /colab/ssh endpoint` | runtime 被重建过；`colab stop` + `colab new` 重建 |
+| **SSH 只能一个连接** | `Already-active SSH session (HTTP 429)` | 清掉残留 `colab ssh` 进程；不行就重启 runtime |
+| **本地路径跑到远端** | `python3: can't open file '/Users/apple/...'` | `via=colab` 时用 `python3` 和远端绝对路径 |
+| **警告被当致命错误** | SM75 的 bf16 提示让前端关掉连接 | 引擎发 `info` 而不是 `error`，前端 info 不关流 |
+| **后台进程被 shell 杀掉** | 服务启动后立刻 `ERR_CONNECTION_REFUSED` | 用 `run_in_background`，不要 `(cmd &)` |
+
+### 已知体验问题
+
+**Basil 的 `generate()` 一次性返回全文，所以生成期间界面空白 2~5 分钟，
+最后所有 step 一起涌出。** 这是引擎限制（P2 要解决的就是这个）。
+
+---
+
+## ~~P1 · 真機串起來~~（已完成，见上）
 
 **為什麼**：後端和前端分別驗證過了（Colab 真後端 / 本地 mock 前端），
 但**還沒在真模型上跑過完整鏈路**。

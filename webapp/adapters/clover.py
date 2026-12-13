@@ -92,10 +92,13 @@ class CloverAdapter(Adapter):
                 n_step += 1
                 yield {"t": "step", "i": ev.get("i", n_step),
                        "blk": ev.get("blk"), "cands": ev.get("cands", [])}
-            elif t == "commit" or "text" in ev:
-                piece = ev.get("x") or ev.get("text") or ""
+            elif t == "commit":
                 n_tok += 1
-                yield {"t": "commit", "x": piece}
+                yield {"t": "commit", "x": ev.get("x", "")}
+            elif isinstance(t, str) and "tokens" in ev:
+                # bd.cpp 的 --stream 格式：{"t":"<文本>","tokens":N,...}
+                n_tok += int(ev.get("tokens", 1) or 1)
+                yield {"t": "commit", "x": t}
             elif t == "done":
                 yield {"t": "done", "tokens": ev.get("tokens", n_tok),
                        "sec": ev.get("seconds"), "steps": n_step,

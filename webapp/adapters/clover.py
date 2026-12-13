@@ -78,8 +78,16 @@ class CloverAdapter(Adapter):
 
         n_tok = 0
         n_step = 0
+        engine_tps = None   # bd.cpp 自己报的 tok/s（不含模型加载）
         for line in proc.stdout:
             line = line.strip()
+            # bd.cpp 的统计行：`[bd] 24 tokens, 3 blocks, 6 steps, 1.2s, 19.44 tok/s`
+            if line.startswith("[bd]") and "tok/s" in line:
+                import re as _re
+                m = _re.search(r"([0-9.]+) tok/s", line)
+                if m:
+                    engine_tps = float(m.group(1))
+                continue
             if not line.startswith("{"):
                 continue
             try:
@@ -112,5 +120,7 @@ class CloverAdapter(Adapter):
             err = (proc.stderr.read() or "")[-400:]
             yield {"t": "error", "msg": f"引擎退出码 {rc}：{err.strip()[:200]}"}
         el = max(self.elapsed(), 1e-6)
+        # 优先用引擎自报的速度（不含模型加载），否则退回总耗时估算
+        tps = engine_tps if engine_tps else round(n_tok / el, 1)
         yield {"t": "done", "tokens": n_tok, "sec": round(el, 2),
-               "steps": n_step, "tok_s": round(n_tok / el, 1)}
+               "steps": n_step, "tok_s": round(tps, 1)}

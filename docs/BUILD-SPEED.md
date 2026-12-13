@@ -199,3 +199,61 @@ colab ssh -s SESS -- "mkdir -p /content/bcuda/bin && tar xzf /content/bin.tgz -C
 ```
 
 **34.9 MB 走 SSH 管道，gzip 校验通过**（PTY 没有破坏二进制，因为重定向时不用 PTY）。
+
+---
+
+## 七、分段编译（最终成功的方法）
+
+**用户的关键提醒：「每一段都要上传，这样才能找回」。**
+
+### 为什么必须分段
+
+免费 Colab 在持续高负载 40~60 分钟后必回收 runtime。**整段编 45 分钟 = 赌运气。**
+
+### 做法
+
+```bash
+SEG=1080   # 每段 18 分钟
+timeout $SEG cmake --build /content/bcuda -j2 --target llama
+# 无论成功与否，立刻打包 build 目录
+tar czf /content/bstate.tgz -C /content bcuda
+```
+
+**然后立刻把 `bstate.tgz` 下载到本地。** 会话死了也不丢。
+
+下次会话：
+```bash
+colab ssh -s SESS -- "cat > /content/bstate.tgz" < artifacts/buildstate/latest.tgz
+bash seg.sh   # 自动解包 + 接着编
+```
+
+**ninja 是增量的**：解包后已编译的目标自动跳过，只编剩下的。
+
+### 实测：4 段完成
+
+| 段 | 时长 | 新增目标 | 归档大小 |
+| ---: | ---: | ---: | ---: |
+| 1 | 1088s | 132 | 15.2 MB |
+| 2 | （会话被回收） | — | 15.2 MB（已保住） |
+| 3 | 1092s | 25 | 33.9 MB |
+| 4 | **rc=0** | 61 | **34.9 MB（完成）** |
+
+**总耗时约 70 分钟（含两次会话重建），但每一步都有本地备份，不会前功尽弃。**
+
+### 关键教训
+
+1. **归档只有 15~35 MB** —— 走 SSH 管道几秒钟，完全可行
+2. **每段结束立刻下载**，不要攒到最后
+3. **ninja 增量编译**是分段的前提（make 也支持，但慢）
+4. **`timeout` 杀不干净子进程**（ninja 的 cc1plus 会残留），但不影响下一次解包重来
+
+### 最终结果
+
+```
+Clover-35B-A3B，T4，CUDA（FA 关、MMQ 开）
+[bd] 40 tokens, 5 blocks, 10 steps, 2.1s, 19.44 tok/s
+```
+
+**19.44 tok/s，是 CPU 版（0.1）的 200 倍，和官方 README 的 19.6 吻合。**
+
+产物：`artifacts/llama-cuda-sm75-mmq.tgz`（34.9 MB）

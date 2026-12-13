@@ -40,9 +40,12 @@ class ServeSession:
 
     # ── 生命周期 ──────────────────────────────────────────
     def _start(self):
+        # errors="replace" 是必须的：bd.cpp 按字节级 BPE 吐 token piece，
+        # 单个 token 可能是半个多字节字符（中文/emoji），严格解码会直接崩。
         self._proc = subprocess.Popen(
             self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, bufsize=1, env=self.env,
+            stderr=subprocess.PIPE, text=True, errors="replace",
+            bufsize=1, env=self.env,
         )
         # stderr 必须有人在读 —— 否则管道写满 64KB 后引擎会卡死（踩过）
         threading.Thread(target=self._drain_err, daemon=True).start()

@@ -157,7 +157,51 @@ open http://127.0.0.1:8000
 
 ---
 
-## P2 · Basil 的塊內去噪可視化
+## ✅ P2 已完成（2026-12-13 14:25）
+
+**塊內去噪過程現在實時可見。**
+
+实测截图（n=32，一个块）：
+```
+#238 b32  8/32  [adr][DNA][pseudocode][Sets][vlsopd][analytical][verling]...
+#239 b32  6/32  [adr][DNA][pseudocode][Sets][vlsopd][analytical][verlng]...
+#240 b32 16/32  ...逐渐变成真实 token...
+#241 b32 24/32  ...
+```
+
+**`8/32 → 24/32` 是这个块已定稿的位置数在增长**，chip 从随机噪声逐步收敛成真 token。
+输出同时是正确的质数判定函数。
+
+### 做法：包装 `forward_block`，不改上游源码
+
+```python
+orig_fb = engine.forward_block
+def hooked(*args, **kw):
+    out = orig_fb(*args, **kw)
+    loc = sys._getframe(1).f_locals      # ← 拿调用者的局部变量
+    frozen = loc.get("frozen")           # 哪些位置已定稿
+    valid  = loc.get("valid")            # 哪些位置属于这个块
+    blk    = loc.get("b")                # 块号
+    xt     = args[0]                     # 块的 32 个位置
+    emit({"t":"step","i":n,"blk":blk,"cands":[...]})
+    return out
+engine.forward_block = hooked
+```
+
+采样器每做一次去噪/验证都会调 `forward_block`，`xt` 就是块当前的样子。
+**钩子用 try/except 包死，绝不影响生成。**
+
+### 已知小问题
+
+**`acc` 计数不单调**（`8/32` → `6/32`）。可能因为 `sys._getframe(1)` 在多节点草稿批
+（`nodes_xt_buf[:n_nodes]`）时取到的 `frozen` 与 `xt[0]` 不同步。
+**不影响可视化效果，但数字不准。**
+
+**提交的文本仍然是生成结束后一次性出现**（引擎不暴露 per-block commit）。
+
+---
+
+## ~~P2 · Basil 的塊內去噪可視化~~（已完成，见上）
 
 **為什麼**：現在 Basil 只能按 block=32 切塊，看不到「同一個位置在幾步之間怎麼變」。
 而那個過程才是塊擴散最該展示的。

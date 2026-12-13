@@ -42,7 +42,7 @@
       "id": "clover",
       "adapter": "clover",
       "name": "Clover-35B-A3B",
-      "note": "区块扩散：每块反复去噪，按置信度逐步定稿",
+      "note": "区块扩散：每块 8 个位置、8 步去噪，13.5 tok/s",
       "bin": "/content/bd",
       "bin_dir": "/content/bcuda/bin",
       "gguf": "/content/models/clover.gguf",
@@ -52,7 +52,8 @@
       "session": "seg",
       "env": {
         "LD_LIBRARY_PATH": "/content/bcuda/bin:/usr/lib64-nvidia"
-      }
+      },
+      "steps_pb": 8
     },
     {
       "id": "mock",

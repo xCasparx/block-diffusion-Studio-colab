@@ -29,7 +29,10 @@ const KIND_LABEL = {
 
 function setStat(id, v) { $(id).textContent = v; }
 
+let lastBlk = null;   // 上一行的块号，用于画块分隔线
+
 function reset() {
+  lastBlk = null;
   out.innerHTML = '';
   stepsEl.innerHTML = '';
   committed = 0;
@@ -52,6 +55,11 @@ function appendText(txt) {
 function renderStep(ev) {
   const row = document.createElement('div');
   row.className = 'step';
+  // 块切换时画一道分隔线，扫读时能分组
+  if (ev.blk != null && lastBlk != null && ev.blk !== lastBlk) {
+    row.classList.add('blk-start');
+  }
+  if (ev.blk != null) lastBlk = ev.blk;
 
   const head = document.createElement('div');
   head.className = 'step-head';

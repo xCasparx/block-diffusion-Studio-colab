@@ -35,6 +35,15 @@ version=3  tensors=1163  kv=40
 
 ---
 
+## 两种用法
+
+| 方式 | 适合 | 入口 |
+| --- | --- | --- |
+| **一体化 Notebook** | 想在 Colab 里直接看、边改边试 | [studio.ipynb](studio.ipynb) |
+| **网页工作室** | 想要完整可视化 + OpenAI API | `webapp/server.py` |
+
+**Notebook 从零到看到块内去噪，全程约 8 分钟**（编译 5 分钟 + 下载 2 分钟）。
+
 ## 快速开始
 
 ```bash

@@ -129,6 +129,12 @@ function generate(prompt, n, model) {
     if (s.acc != null && s.draft != null) setStat('s-ad', `${s.acc}/${s.draft}`);
   });
 
+  es.addEventListener('info', (e) => {
+    let m = '';
+    try { m = JSON.parse(e.data).msg || ''; } catch (_) {}
+    if (m) statusEl.textContent = 'ℹ ' + m;
+  });
+
   es.addEventListener('error', (e) => {
     let msg = '連接中斷';
     try { msg = JSON.parse(e.data).msg || msg; } catch (_) {}

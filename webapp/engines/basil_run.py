@@ -56,8 +56,8 @@ def main():
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     if dev == "cuda":
         cap = torch.cuda.get_device_capability(0)
-        emit({"t": "error" if cap[0] < 8 else "info",
-              "msg": f"GPU SM{cap[0]}{cap[1]}" + ("，bf16 不是原生支持，可能很慢" if cap[0] < 8 else "")})
+        emit({"t": "info",
+              "msg": f"GPU SM{cap[0]}{cap[1]}" + ("，bf16 不是原生支持，会慢一些" if cap[0] < 8 else "")})
 
     try:
         inf = load_basil_checkpoint(a.ckpt, device=dev)

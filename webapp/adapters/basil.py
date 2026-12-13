@@ -88,6 +88,8 @@ class BasilAdapter(Adapter):
                            "steps": n_step}
             elif t == "error":
                 yield {"t": "error", "msg": ev.get("msg", "未知错误")}
+            elif t == "info":
+                yield {"t": "info", "msg": ev.get("msg", "")}
             elif t == "done":
                 yield {"t": "done", "tokens": ev.get("tokens", n_tok),
                        "sec": ev.get("sec"), "steps": ev.get("steps", n_step),

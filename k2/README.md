@@ -33,23 +33,43 @@ IFM 的 **K2-Horizon-3.7B** —— 3.7B dense、**512K 上下文**、推理很�
 
 ## 两条路
 
-### A · GGUF + llama.cpp（本模块默认走这条）
+### A · GGUF + llama.cpp（本模块走这条，**已跑通**）
 
 **能跑，但不是扩散。**
 
-- 需要 llama.cpp **≥ b11454**（K2-Horizon 架构在这个版本合入主线）
-- 我们主项目钉的是 `4838ffb0`，**所以必须单独一份源码目录**
-- 模型：`IFM/K2-Horizon-3.7B-GGUF`，Q5_K_M 约 2.6 GB
+- 用官方**预编译二进制** `b11454`（cuda-12.8），**不用编译**
+- 模型：`K2-Horizon-4B-Q5_K_M.gguf`（3.6 GB）
+- **实测 T4：47.44 tok/s，显存 3.8 GB**
 
 ```bash
-bash k2/setup.sh        # 约 20 分钟（T4 上编 llama.cpp）
+bash k2/setup.sh        # 约 5 分钟（下载 153 MB 二进制 + 594 MB cudart + 3.6 GB 模型）
 ```
 
-编完会启动 `llama-server`（自带 OpenAI 兼容 API），
-我们的 `remote` 适配器直接转发过去。
+会启动 `llama-server`（自带 OpenAI 兼容 API），`remote` 适配器转发过去。
 
 **为什么用 llama-server 而不是自己写解码器**：AR 模型没有块的概念，
 自己写一遍只是重复造轮子，而 `llama-server` 的 SSE 流是现成且经过验证的。
+
+#### 三个坑（都踩过，脚本里已处理）
+
+| 坑 | 症状 | 解法 |
+| --- | --- | --- |
+| 解压出子目录 | `./llama-server: No such file` | 二进制在 `bk2/llama-b11454/` 里 |
+| 用了 cuda-13.4 的包 | `PTX was compiled with an unsupported toolchain` | 改用 **cuda-12.8**（Colab 驱动是 13.0） |
+| 缺 `/usr/lib64-nvidia` | `--list-devices` 显示 `(none)`，**静默退回 CPU** | 加进 `LD_LIBRARY_PATH` |
+
+**第三个最坑**：不会报错，只是慢 20 倍（1.2 → 47 tok/s）。
+判断方法**不是看日志**（这个版本不打 CUDA0 行），而是：
+`nvidia-smi --query-gpu=memory.used --format=csv,noheader` —— 有占用才是真用上 GPU。
+
+**还有一个**：`export LD_LIBRARY_PATH` 在 `setsid nohup` 下不生效，
+必须写成 `setsid nohup env LD_LIBRARY_PATH=... ./llama-server`。
+
+#### 推理模型的行为
+
+K2 把思考放在 `reasoning_content`，答案放在 `content`。
+**小 `max_tokens` 时会全是思考、答案为空**（实测 40 token 全是思考）。
+`remote` 适配器两者都发；要只看答案就设 `"hide_reasoning": true`。
 
 ### B · Uno-Plus（真正的扩散自投机）
 

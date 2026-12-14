@@ -15,6 +15,7 @@
 | **Basil-1B-TSD** | 1B | 块扩散（block 32） | **7.3 tok/s** | ✅ 完整可用 |
 | `mock` | — | 回放固定轨迹 | 即时 | 演示 / 测客户端 |
 | `FLUNG-8B`（可选） | 7.9B | 块扩散（block 128） | 待测 | 🧩 独立模块，见 [flung/](flung/) |
+| **K2-Horizon-3.7B** | 3.7B | **AR**（512K 上下文） | **47.4 tok/s** | 🧩 独立模块，见 [k2/](k2/) |
 
 ### 为什么 ZAYA 的 BD 不可行
 
@@ -114,6 +115,7 @@ artifacts/       CUDA 构建产物（34.9 MB，10 秒恢复）
 | --- | --- |
 | [docs/PLAN.md](docs/PLAN.md) | **当前计划与已完成清单**（唯一权威的进度记录） |
 | [flung/README.md](flung/README.md) | **FLUNG-8B 可选模块**（可整体删除） |
+| [k2/README.md](k2/README.md) | **K2-Horizon 可选模块**（可整体删除，含 Uno-Plus 分析） |
 | [docs/BUILD-SPEED.md](docs/BUILD-SPEED.md) | 编译速度实测：ninja 快 2.5×、分段编译、CUDA 41 分钟 |
 | [docs/QUALITY-FIX.md](docs/QUALITY-FIX.md) | 输出退化重重复的根因：每块去噪步数太少 |
 | [docs/COLAB-CLI.md](docs/COLAB-CLI.md) | Colab CLI 用法与六个坑 |

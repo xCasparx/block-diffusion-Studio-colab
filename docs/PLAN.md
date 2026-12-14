@@ -34,6 +34,8 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | 界面重做 | 暖炭+琥珀、左右分栏、块分隔、刚定稿高亮 | `static/style.css` |
 | 一体化 Notebook | 17 个 cell，Colab 里直接看块内去噪 | `studio.ipynb` |
 | FLUNG-8B 独立模块 | 可整体删除，已验证隔离 | `flung/` |
+| **通用 OpenAI 远端适配器** | 一个适配器解锁 llama-server / vLLM / SGLang | `adapters/remote.py` |
+| **K2-Horizon-3.7B** | **47.4 tok/s**（T4 GPU，3.8 GB 显存） | `k2/` |
 
 ---
 

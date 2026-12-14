@@ -9,6 +9,7 @@ from .zaya import ZayaAdapter
 from .clover import CloverAdapter
 from .basil import BasilAdapter
 from .mock import MockAdapter
+from .remote import RemoteAdapter
 
 #: adapter 名 -> 类。models.json 的 "adapter" 字段指向这里。
 # ── 可选模块：FLUNG-8B ────────────────────────────────────
@@ -32,6 +33,7 @@ REGISTRY = {
     "clover": CloverAdapter,
     "basil": BasilAdapter,
     "mock": MockAdapter,
+    "remote": RemoteAdapter,
 }
 REGISTRY.update(_OPTIONAL)      # FLUNG 装了就在，删了就自动消失
 

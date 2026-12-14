@@ -1,0 +1,15 @@
+{
+  "_comment": "把这条合并进 webapp/models.json 的 models 数组。setup.sh 跑通后把 enabled 改成 true。",
+  "id": "k2",
+  "adapter": "remote",
+  "name": "K2-Horizon-3.7B",
+  "kind": "ar",
+  "block": 1,
+  "base_url": "http://127.0.0.1:8898",
+  "model_name": "k2-horizon",
+  "max_tokens": 1024,
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "enabled": false,
+  "note": "3.7B dense AR，512K 上下文；llama-server 托管，非扩散模型"
+}

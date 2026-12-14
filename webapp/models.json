@@ -79,6 +79,20 @@
       "gguf": "/content/models/FLUNG-8B-5.6G-Q5_K_M.gguf",
       "enabled": false,
       "note": "BFL 的块扩散：每块 128 个位置、64 步去噪。需要单独构建，见 flung/README.md"
+    },
+    {
+      "id": "k2",
+      "adapter": "remote",
+      "name": "K2-Horizon-3.7B",
+      "kind": "ar",
+      "block": 1,
+      "base_url": "http://127.0.0.1:8898",
+      "model_name": "k2",
+      "max_tokens": 512,
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "enabled": true,
+      "note": "3.7B dense AR，512K 上下文，推理很强；llama-server 托管（非扩散）"
     }
   ]
 }

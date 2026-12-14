@@ -36,6 +36,7 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | FLUNG-8B 独立模块 | 可整体删除，已验证隔离 | `flung/` |
 | **通用 OpenAI 远端适配器** | 一个适配器解锁 llama-server / vLLM / SGLang | `adapters/remote.py` |
 | **K2-Horizon-3.7B** | **47.4 tok/s**（T4 GPU，3.8 GB 显存） | `k2/` |
+| K2 端到端验证 | SSE 40 commit / 0.9s；OpenAI API 通 | 真机 |
 
 ---
 
@@ -102,6 +103,30 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 现在 500 tok/s 已接近 T4 极限（prefill 480ms 偏慢，可以试 CUDA graph）。
 **低优先级**，收益有限。
+
+---
+
+### P6 · K2-Horizon 的 Uno-Plus（真正的扩散自投机）
+
+**已经做进去的是 K2 的 GGUF（AR），不是扩散。** 真正的扩散变体是
+`IFM/K2-Horizon-3.7B-Uno-Plus`：
+
+| 部件 | 参数 |
+| --- | --- |
+| Skip-layer 块扩散 LoRA | rank 128，alpha 2048，作用在 36 层中的 18 层 |
+| 因果头 | rank 256，让草稿位置依赖前一个 |
+| 块大小 | 8（推荐 `b8`） |
+| 接受长度 | 3.81 token / 次 |
+| 加速 | 2.26×（H200，并发 1） |
+
+**为什么没做**：
+1. 需要 `MBZUAI-IFM/uno-plus` 的**专用 SGLang 引擎**（不是原版）
+2. 要先把 xLLM 的 DCP checkpoint **导出成 HF 格式**
+3. 官方 recipe 用 **FlashAttention-3**，**T4 是 SM75 没有 FA3**
+4. 训练用了 8 台 H200
+
+**如果要做**：T4 上用 SGLang 的 flashinfer/triton 后端替代 FA3，
+先跑通 `b4` 小块的正确性，再谈速度。
 
 ---
 

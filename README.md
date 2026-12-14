@@ -115,6 +115,22 @@ docs/            见下
 # 下载地址见上面「两种用法」
 ```
 
+## 测试
+
+**不需要 GPU，不需要 Colab**，本地 10 秒跑完（用假引擎 + mock 模型）：
+
+```bash
+bash tests/run.sh
+```
+
+| 文件 | 覆盖 |
+| --- | --- |
+| `tests/test_adapters.py` | remote 的 SSE 读取 / reasoning_content / 错误处理；serve_session 的 stderr 死锁、崩溃重启 |
+| `tests/test_server.py` | 真起 server 走 `/api/gen` 的 SSE 事件顺序、连接关闭、OpenAI 兼容层 |
+
+**这些用例都是真机踩过的坑**（SSE 阻塞、stderr 死锁、推理模型空输出），
+现在本地就能拦住。
+
 ## 文档
 
 | 文件 | 内容 |

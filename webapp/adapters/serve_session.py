@@ -67,17 +67,23 @@ class ServeSession:
         self._start()
 
     def close(self):
-        if self._proc and self._proc.poll() is None:
-            try:
-                self._proc.stdin.close()
-            except Exception:
-                pass
-            try:
-                self._proc.terminate()
-                self._proc.wait(timeout=5)
-            except Exception:
+        proc = self._proc
+        if proc is not None:
+            if proc.poll() is None:
                 try:
-                    self._proc.kill()
+                    proc.terminate()
+                    proc.wait(timeout=5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+            # 三个管道都要关 —— 不然 ResourceWarning: unclosed file
+            # （进程退出后 fd 还在，长期运行会泄漏）
+            for f in (proc.stdin, proc.stdout, proc.stderr):
+                try:
+                    if f:
+                        f.close()
                 except Exception:
                     pass
         self._proc = None

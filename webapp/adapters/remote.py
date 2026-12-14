@@ -41,6 +41,12 @@ from typing import Iterator
 from .base import Adapter
 
 
+# 哪些 spawn 命令已经拉起过（类级，跨请求复用）——
+# server.py 每个请求都 build 一个新 adapter，用实例变量的话
+# 每次请求都会再拉一个引擎（实测会堆进程）
+_SPAWNED: dict = {}
+
+
 class RemoteAdapter(Adapter):
     kind = "ar"
     unit = "token"
@@ -61,10 +67,14 @@ class RemoteAdapter(Adapter):
 
     # ── 引擎自启 ──────────────────────────────────────────
     def _ensure_engine(self):
-        """配置了 spawn 就负责把引擎拉起来（只拉一次）。"""
-        if self._spawned or not self.cfg.get("spawn"):
+        """配置了 spawn 就负责把引擎拉起来（只拉一次，跨请求）。"""
+        spawn = self.cfg.get("spawn")
+        if not spawn or not self.cfg.get("base_url"):
             return
-        self._spawned = True
+        key = (self.base_url, tuple(spawn))
+        if key in _SPAWNED:
+            return
+        _SPAWNED[key] = True
         if self._healthy():
             return
 
@@ -77,6 +87,7 @@ class RemoteAdapter(Adapter):
                 start_new_session=True,
             )
         except Exception as e:
+            _SPAWNED.pop(key, None)      # 失败了要能重试
             raise RuntimeError(f"引擎启动失败：{e}")
 
         # 等它起来（大模型加载要时间）
@@ -85,8 +96,10 @@ class RemoteAdapter(Adapter):
             if self._healthy():
                 return
             if self._proc.poll() is not None:
+                _SPAWNED.pop(key, None)
                 raise RuntimeError("引擎进程退出了，检查 spawn 命令和显存")
             time.sleep(2)
+        _SPAWNED.pop(key, None)
         raise RuntimeError("引擎启动超时")
 
     def _healthy(self) -> bool:

@@ -22,6 +22,9 @@
 //   clover-bd -m ... -p "..."     单次生成
 //   clover-bd -m ... --serve      常驻，从 stdin 读 prompt，往 stdout 写一行 JSON
 #include "llama.h"
+#if __has_include(<ggml-backend.h>)
+#include <ggml-backend.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -121,6 +124,12 @@ struct Engine {
 
 static bool init(Engine & E, const std::string & path, int ngl, int n_ctx, int block,
                  int max_steps, bool replay) {
+#if defined(GGML_BACKEND_DL) || __has_include(<ggml-backend.h>)
+    // 新版 llama.cpp（含官方预编译包）的后端是运行时加载的插件：
+    // 不调这个的话 llama_model_load_from_file 会报 "no backends are loaded"。
+    // 从源码静态链接的构建里这个函数是空操作，不影响。
+    ggml_backend_load_all();
+#endif
     llama_backend_init();
     auto mp = llama_model_default_params();
     mp.n_gpu_layers = ngl;

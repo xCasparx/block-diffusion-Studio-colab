@@ -121,7 +121,12 @@ class RemoteAdapter(Adapter):
         req = urllib.request.Request(
             f"{self.base_url}/v1/chat/completions",
             data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            # Connection: close 是必须的 —— 引擎默认 keep-alive，
+            # 不关连接的话 for raw in r 在最后一块之后会一直阻塞，
+            # SSE 永远不 flush（实测 300 秒超时，但引擎那边 0.9 秒就生成完了）
+            headers={"Content-Type": "application/json",
+                     "Accept": "text/event-stream",
+                     "Connection": "close"},
             method="POST",
         )
 

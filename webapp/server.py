@@ -317,6 +317,9 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 pass
         finally:
+            # HTTP/1.1 + 没有 Content-Length/chunked，不主动关的话
+            # 客户端会一直等下一块数据（SSE 没有「结束」标记）。
+            self.close_connection = True
             if adapter is not None:
                 try:
                     adapter.close()

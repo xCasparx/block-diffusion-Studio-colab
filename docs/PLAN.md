@@ -43,8 +43,6 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 ---
 
-## 待做
-
 ### ✅ P1 已完成（2026-12-13 23:50）—— 模型加载从 102 秒降到一次
 
 **实测（Clover 35B，T4，CUDA）：**
@@ -74,6 +72,27 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 **遗留**：第 2 次仍有 10.4 秒（24 个 token）。引擎自报生成约 1.4 秒，
 所以还有约 9 秒开销没定位 —— 可能是 `--serve` 每请求都重做 prefill，
 或者 chat 模板的系统提示较长。**下次接着查。**
+
+---
+
+## 待做
+
+### 计划表（按优先级）
+
+| # | 任务 | 价值 | 成本 | 依赖 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| **P2** | Basil 块内多步精修 | 中：能看到 32 位逐位收敛 | 2h（要改 basil_run 的 hook） | 无 | 待做 |
+| **P3** | 部署成可分享链接 | 中：别人能直接用 | 1h（cloudflared 限流，换 localhost.run） | 无 | 待做 |
+| **P5** | FLUNG-8B 真机构建 | 高：块 128 的可视化最好看 | 1.5h（45 分钟编译 + 下模型） | 无 | 代码就绪，未验证 |
+| **P6** | K2 Uno-Plus（扩散自投机） | 高：唯一能跑的正统块扩散自投机 | 4h+（SGLang + HF 导出 + 无 FA3） | 需先解决 T4 无 FA3 | 只写了分析 |
+| **P4** | ZAYA AR 速度压榨 | 低：已经 500 tok/s | 30min | 无 | 低优先 |
+
+**建议顺序：P5 → P3 → P2 → P6 → P4**
+
+- **P5 最值**：块 128 的可视化观赏性最好，代码已经写完，只差真机验证。
+- **P3 次之**：现在只能本机看，分享出去才有意义。
+- **P6 最难**：T4 没有 FA3 是硬伤，要换后端，风险最高。
+- **P4 最不急**：500 tok/s 已经够用。
 
 ---
 
@@ -223,6 +242,41 @@ cmake -B build && cmake --build build --target llama-flung-cli llama-flung-serve
 ---
 
 ## 踩过的坑（代码层面，别再犯）
+
+### stderr 管道不排空 = 死锁（2026-12-14）
+
+**症状**：进程跑 3 分钟零输出，日志停在上一行。
+
+**定位**：`faulthandler` 指到 `for line in p.stdout`，同时子进程 `wchan=pipe_write`、
+显存 105 MiB（模型没加载）。
+
+**根因**：`stderr=subprocess.PIPE` 但没人读。子进程写满 64KB 管道后阻塞在
+`pipe_write` → 永远不写 stdout → 父进程永远等 → 死锁。
+
+**修法**：后台线程排空 stderr（顺便取 `[bd] ... tok/s`）。
+**同一个坑踩了两次**（`serve_session.py` 和 `studio.ipynb`），以后凡是
+`PIPE` 就配一个 drain 线程。
+
+### CUDA 后端静默退回 CPU（2026-12-14）
+
+`LD_LIBRARY_PATH` 缺 `/usr/lib64-nvidia`（驱动库 `libcuda.so.1`）时，
+`--list-devices` 显示 `(none)`，程序**不报错**，直接跑 CPU（慢 20 倍）。
+
+**判断方法不是看日志**（有的版本不打 CUDA0 行），而是：
+`nvidia-smi --query-gpu=memory.used --format=csv,noheader` —— 有占用才是真用上 GPU。
+
+另外 `export LD_LIBRARY_PATH` 在 `setsid nohup` 下不生效，要写成
+`setsid nohup env LD_LIBRARY_PATH=... ./prog`。
+
+### 预编译二进制对不上 GGUF（2026-12-14）
+
+| 版本 | 结果 |
+| --- | --- |
+| `b11454` 预编译 | 不认 `clover_moe` 架构 |
+| `b13265` 预编译 | 认架构但 schema 变了（缺 `expert_shared_count`） |
+| **我们 `4838ffb0` 源码构建** | ✅ 能跑我们的 GGUF |
+
+**结论**：Clover 只能用我们自己编的产物（已托管到 Release `v1.0-cuda-sm75`）。
 
 | # | 坑 | 症状 |
 | ---: | --- | --- |

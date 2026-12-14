@@ -111,7 +111,8 @@ app/zaya.cpp     ZAYA 的自投机解码器（AR 可用，BD 不可行）
 bench/           一次性诊断脚本（已归档到 archive/）
 tools/           Colab 账号管理 / 登录 / 运行
 docs/            见下
-artifacts/       CUDA 构建产物（34.9 MB，10 秒恢复）
+# CUDA 构建产物不在仓库里 —— 托管在 GitHub Release v1.0-cuda-sm75（34.9 MB）
+# 下载地址见上面「两种用法」
 ```
 
 ## 文档

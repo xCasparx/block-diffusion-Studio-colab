@@ -128,6 +128,8 @@ REGISTRY = {..., "mine": MyAdapter}
 | ZAYA1.5-8B-Diffusion | 自投機 | ⚠️ **僅 AR 可用**（GGUF 缺擴散頭） | 500 tok/s（AR） |
 | **Basil-1B-TSD** | 區塊擴散 | ✅ 完整可用 | 7.3 tok/s，tpf 3.85 |
 | **Clover-35B-A3B** | 區塊擴散 | ✅ **完整可用** | **13.5 tok/s** |
+| **K2-Horizon-3.7B** | **AR**（512K 上下文） | ✅ 可用（非擴散） | **47.4 tok/s** |
+| `FLUNG-8B`（可選） | 區塊擴散（block 128） | 🧩 待真機構建 | 待測 |
 | `mock` | 回放 | ✅ 演示/測客戶端 | 即時 |
 
 ### Basil-1B-TSD 接線筆記

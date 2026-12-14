@@ -147,7 +147,12 @@ class RemoteAdapter(Adapter):
 
                     for ch in d.get("choices") or []:
                         delta = ch.get("delta") or {}
-                        piece = delta.get("content") or ""
+                        # 推理模型（K2-Horizon 等）把思考放在 reasoning_content，
+                        # 只读 content 的话小 max_tokens 下会拿到空串。
+                        think = delta.get("reasoning_content") or ""
+                        piece = (delta.get("content") or "")
+                        if think and not self.cfg.get("hide_reasoning"):
+                            piece = think + piece
                         if not piece:
                             continue
                         n_chunk += 1

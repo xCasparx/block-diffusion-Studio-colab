@@ -26,6 +26,7 @@ import os
 import re
 import select
 import subprocess
+import threading
 from typing import Iterator
 
 # flung/ 是仓库根的独立包，不是 webapp/adapters 的子包，
@@ -64,6 +65,15 @@ class FlungAdapter(Adapter):
             inner += ["--temp", str(self.cfg["temp"])]
         return self.wrap(inner)
 
+    def _drain_err(self, proc):
+        try:
+            for line in proc.stderr:
+                self._err.append(line.decode("utf-8", errors="replace").rstrip())
+                if len(self._err) > 200:
+                    del self._err[:100]
+        except Exception:
+            pass
+
     # ── 主流程 ────────────────────────────────────────────
     def generate(self, prompt: str, n: int) -> Iterator[dict]:
         self.start_clock()
@@ -80,6 +90,11 @@ class FlungAdapter(Adapter):
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 bufsize=0, env=env,
             )
+            # stderr 必须后台排空 —— -v 会打大量日志，管道 64KB 写满后
+            # 子进程阻塞在 pipe_write，stdout 永远不出数据 → 死锁
+            # （同一个坑在 serve_session 和 notebook 里都踩过）
+            self._err = []
+            threading.Thread(target=self._drain_err, args=(proc,), daemon=True).start()
         except Exception as e:
             yield {"t": "error", "msg": f"启动失败：{e}"}
             return
@@ -153,12 +168,13 @@ class FlungAdapter(Adapter):
             tokens = len(text.split())
 
         # stderr 的统计行：`[N tokens, M blocks, X forwards/block, T s, Y tok/s]`
+        # 注意不能直接 proc.stderr.read() —— 排空线程已经在读了，抢不到。
         engine_tps = None
         try:
-            err = (proc.stderr.read() or b"").decode("utf-8", errors="replace")
-            m = re.search(r"([0-9.]+) tok/s", err)
-            if m:
-                engine_tps = float(m.group(1))
+            for line in self._err:
+                m = re.search(r"([0-9.]+) tok/s", line)
+                if m:
+                    engine_tps = float(m.group(1))
         except Exception:
             pass
 

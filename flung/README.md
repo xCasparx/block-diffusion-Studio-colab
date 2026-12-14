@@ -44,6 +44,21 @@ COLAB_SESSION=你的会话 python3 webapp/server.py --port 8060
 
 ---
 
+## 构建踩过的坑（2026-12-15）
+
+**1. `-DLLAMA_BUILD_EXAMPLES=OFF` 会让 `llama-flung-cli` 目标不存在。**
+
+flung 的目标定义在 `examples/flung/CMakeLists.txt`，关掉 examples 就
+`ninja: error: unknown target 'llama-flung-cli'`。setup.sh 已经去掉这个参数。
+
+**2. `stream_steps.py` 的 JSON 一开始没带 `blk`** —— 前端靠它画块分隔线和
+`b3` 标签，缺了可视化就少分组。已加块计数器（`i == 0` 时递增）。
+
+**3. `stderr=PIPE` 必须后台排空** —— `-v` 会打大量日志，管道写满后子进程
+阻塞在 `pipe_write`（同一个坑在 `serve_session` 和 notebook 里都踩过）。
+已加 `_drain_err` 线程，统计改从线程收集的 `_err` 里读（不能再
+`proc.stderr.read()`，会和线程抢）。
+
 ## 目录
 
 | 文件 | 作用 |

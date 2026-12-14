@@ -55,9 +55,12 @@ if [ ! -f "$BUILD/bin/llama-flung-cli" ]; then
   echo "[4] 编译（最多 ${SEG}s）"
   pip install -q ninja 2>/dev/null || true
   if [ ! -d "$BUILD" ]; then
+    # 注意：不能加 -DLLAMA_BUILD_EXAMPLES=OFF —— flung 的目标定义在
+    # examples/flung/CMakeLists.txt 里，关掉 examples 就找不到
+    # llama-flung-cli 这个 target（实测报 unknown target）
     cmake -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75 \
-      -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TESTS=OFF > /content/flung-cmake.log 2>&1
+      -DLLAMA_BUILD_TESTS=OFF > /content/flung-cmake.log 2>&1
   fi
   timeout $SEG cmake --build "$BUILD" -j"$(nproc)" \
     --target llama-flung-cli llama-flung-server > /content/flung-build.log 2>&1 || true

@@ -21,7 +21,10 @@ INJECT = r'''
             // ── 可选：每步吐一行 JSON 给可视化用（flung/stream_steps.py 插入）──
             if (getenv("FLUNG_STREAM_STEPS")) {
                 const bool last_step = (i == cfg.steps - 1);
-                printf("{\"t\":\"step\",\"i\":%d,\"cands\":[", i);
+                // 块计数器：i 每块重置为 0，借它判断是不是新块
+                static int blk_counter = -1;
+                if (i == 0) blk_counter++;
+                printf("{\"t\":\"step\",\"i\":%d,\"blk\":%d,\"cands\":[", i, blk_counter);
                 for (int r = 0; r < n; ++r) {
                     char pbuf[128] = {0};
                     int pl = llama_token_to_piece(vocab, ids[r], pbuf, sizeof(pbuf), 0, false);

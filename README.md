@@ -127,6 +127,7 @@ bash tests/run.sh
 | --- | --- |
 | `tests/test_adapters.py` | remote 的 SSE 读取 / reasoning_content / 错误处理；serve_session 的 stderr 死锁、崩溃重启 |
 | `tests/test_server.py` | 真起 server 走 `/api/gen` 的 SSE 事件顺序、连接关闭、OpenAI 兼容层 |
+| `tests/test_flung.py` | FLUNG 适配器：step 事件带 blk、从最后一步取正文、stderr 不死锁、纯文本回退 |
 
 **这些用例都是真机踩过的坑**（SSE 阻塞、stderr 死锁、推理模型空输出），
 现在本地就能拦住。

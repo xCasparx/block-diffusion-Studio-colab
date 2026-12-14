@@ -94,7 +94,8 @@ class FlungAdapter(Adapter):
             # 子进程阻塞在 pipe_write，stdout 永远不出数据 → 死锁
             # （同一个坑在 serve_session 和 notebook 里都踩过）
             self._err = []
-            threading.Thread(target=self._drain_err, args=(proc,), daemon=True).start()
+            self._err_thread = threading.Thread(target=self._drain_err, args=(proc,), daemon=True)
+            self._err_thread.start()
         except Exception as e:
             yield {"t": "error", "msg": f"启动失败：{e}"}
             return
@@ -152,6 +153,8 @@ class FlungAdapter(Adapter):
             raw_parts.append(buf)
 
         proc.wait()
+        # 等排空线程读完 —— 不等的话 _err 里可能还没出现统计行（竞态）
+        self._err_thread.join(timeout=3)
 
         # 正文：有每步事件就用最后一步的 accept 重建，否则用纯文本
         if last_step:

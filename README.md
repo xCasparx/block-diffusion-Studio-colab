@@ -44,7 +44,12 @@ version=3  tensors=1163  kv=40
 | **一体化 Notebook** | 想在 Colab 里直接看、边改边试 | [studio.ipynb](studio.ipynb) |
 | **网页工作室** | 想要完整可视化 + OpenAI API | `webapp/server.py` |
 
-**Notebook 从零到看到块内去噪，全程约 8 分钟**（编译 5 分钟 + 下载 2 分钟）。
+**Notebook 从零到看到块内去噪，全程约 4 分钟**：
+下载 CUDA 产物 2 秒 + 编译 bd.cpp 4 秒 + 模型 2 分钟 + 首次加载 100 秒。
+
+CUDA 构建产物托管在 GitHub Release：
+`https://github.com/xCasparx/block-diffusion-Studio-colab/releases/download/v1.0-cuda-sm75/llama-cuda-sm75-mmq.tgz`
+（34.9 MB，**10 秒恢复，不用编 45 分钟**）
 
 ## 快速开始
 

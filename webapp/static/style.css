@@ -221,7 +221,9 @@ main {
   padding: 8px 32px 48px;
   width: 100%;
   max-width: 940px;
-  margin: 0 auto;
+  /* 左对齐 —— 之前 margin:0 auto 让文字在 1391px 面板里居中，
+     左边空出 200 多像素，看起来像张悬空的卡片而不是输出区 */
+  margin: 0;
   font: 15.5px/1.85 var(--mono);
   white-space: pre-wrap;
   word-break: break-word;
@@ -547,3 +549,28 @@ footer {
   .stats { gap: 16px; }
   header { gap: 16px; padding: 0 16px; }
 }
+
+
+/* ── 小按钮（复制等）────────────────────────────── */
+.mini {
+  margin-left: auto;
+  padding: 3px 10px;
+  font: 11px/1.6 var(--sans);
+  letter-spacing: .04em;
+  color: var(--dim);
+  background: transparent;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+}
+.mini:hover:not(:disabled) { color: var(--text); border-color: var(--amber); }
+.mini:disabled { opacity: .35; cursor: default; }
+.mini.done { color: var(--ok); border-color: var(--ok); }
+
+/* 生成中：停止按钮 */
+#go.stop { background: transparent; color: #e07a6a; border-color: #e07a6a; }
+
+/* ── 历史记录下拉 ─────────────────────────────── */
+.hist { max-width: 150px; opacity: .75; }
+.hist:hover { opacity: 1; }

@@ -19,6 +19,8 @@ let es = null;
 let modelInfo = null;
 let committed = 0;
 let freshSpan = null;
+let generating = false;   // 生成中：按钮变「停止」
+let timer = null;         // 生成计时器
 
 const KIND_LABEL = {
   speculative: '自投機',
@@ -28,6 +30,42 @@ const KIND_LABEL = {
 };
 
 function setStat(id, v) { $(id).textContent = v; }
+
+// ── 历史记录（localStorage，刷新不丢）──────────────
+const HIST_KEY = 'studio_history_v1';
+function loadHist() {
+  try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); } catch (_) { return []; }
+}
+function saveHist(entry) {
+  const h = loadHist();
+  h.unshift(entry);
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(h.slice(0, 12))); } catch (_) {}
+  renderHist();
+}
+function renderHist() {
+  const sel = $('hist');
+  const h = loadHist();
+  sel.innerHTML = '<option value="">歷史…</option>';
+  h.forEach((e, i) => {
+    const o = document.createElement('option');
+    o.value = String(i);
+    const t = (e.prompt || '').slice(0, 22);
+    o.textContent = `${t}${e.prompt && e.prompt.length > 22 ? '…' : ''} · ${e.model}`;
+    sel.appendChild(o);
+  });
+  sel.disabled = h.length === 0;
+}
+$('hist').addEventListener('change', (e) => {
+  const h = loadHist();
+  const item = h[parseInt(e.target.value, 10)];
+  e.target.value = '';
+  if (!item) return;
+  $('prompt').value = item.prompt;
+  $('n').value = item.n;
+  out.innerText = item.text;
+  $('copy').disabled = !item.text;
+  statusEl.textContent = `歷史 · ${item.model} · ${item.tokens || 0} tok`;
+});
 
 let lastBlk = null;   // 上一行的块号，用于画块分隔线
 let prevCands = [];   // 上一步的候选状态，用来标出「这步刚定稿的」
@@ -40,6 +78,21 @@ function reset() {
   committed = 0;
   freshSpan = null;
   ['s-toks', 's-rate', 's-steps', 's-ad'].forEach((k) => setStat(k, '–'));
+  $('copy').disabled = true;
+}
+
+function setBusy(on) {
+  generating = on;
+  btn.textContent = on ? '停止' : '生成';
+  btn.classList.toggle('stop', on);
+  btn.disabled = false;
+  if (!on) { clearInterval(timer); timer = null; }
+}
+
+function stopGen(msg) {
+  if (es) { es.close(); es = null; }
+  setBusy(false);
+  if (msg) statusEl.textContent = msg;
 }
 
 function appendText(txt) {
@@ -130,8 +183,13 @@ function applyMeta(m) {
 function generate(prompt, n, model) {
   if (es) { es.close(); es = null; }
   reset();
-  btn.disabled = true;
-  statusEl.textContent = '生成中…';
+  setBusy(true);
+  const t0 = Date.now();
+  clearInterval(timer);
+  timer = setInterval(() => {
+    statusEl.textContent = `生成中… ${Math.floor((Date.now() - t0) / 1000)}s`;
+  }, 1000);
+  statusEl.textContent = '生成中… 0s';
 
   es = new EventSource(
     `/api/gen?model=${encodeURIComponent(model)}&prompt=${encodeURIComponent(prompt)}&n=${n}`
@@ -162,7 +220,7 @@ function generate(prompt, n, model) {
     try { msg = JSON.parse(e.data).msg || msg; } catch (_) {}
     statusEl.textContent = '⚠ ' + msg;
     if (es) { es.close(); es = null; }
-    btn.disabled = false;
+    setBusy(false);
   });
 
   es.addEventListener('done', (e) => {
@@ -174,7 +232,14 @@ function generate(prompt, n, model) {
     if (d.accept_rate != null) setStat('s-rate', d.accept_rate.toFixed(1));
     if (d.steps != null) setStat('s-steps', d.steps);
     if (es) { es.close(); es = null; }
-    btn.disabled = false;
+    setBusy(false);
+    const txt = out.innerText.trim();
+    $('copy').disabled = !txt;
+    if (txt) {
+      saveHist({ prompt: $('prompt').value.trim(), model: $('model').value,
+                 n: parseInt($('n').value, 10) || 160, text: txt,
+                 tokens: d.tokens, ts: Date.now() });
+    }
   });
 }
 
@@ -199,9 +264,21 @@ async function loadModels() {
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
+  if (generating) { stopGen('已停止'); return; }
   const p = $('prompt').value.trim();
   if (!p) { $('prompt').focus(); return; }
   generate(p, parseInt($('n').value, 10) || 160, $('model').value);
+});
+
+$('copy').addEventListener('click', async () => {
+  const txt = out.innerText.trim();
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    const b = $('copy');
+    b.textContent = '已複製'; b.classList.add('done');
+    setTimeout(() => { b.textContent = '複製'; b.classList.remove('done'); }, 1500);
+  } catch (_) {}
 });
 
 $('model').addEventListener('change', () => {
@@ -216,6 +293,7 @@ $('model').addEventListener('change', () => {
 });
 
 $('prompt').value = 'Write a Python function that checks whether a number is prime.';
+renderHist();
 loadModels().then(() => {
   // ?auto=1&model=basil&n=64 —— 打开就自动跑一次（演示/截图用）
   const q = new URLSearchParams(location.search);

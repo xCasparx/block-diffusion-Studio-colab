@@ -77,6 +77,7 @@ class CloverAdapter(Adapter):
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, bufsize=1)
+            self._proc = proc          # close() 要用它来「停止生成」
         except Exception as e:
             yield {"t": "error", "msg": f"启动失败：{e}"}
             return
@@ -181,3 +182,21 @@ class CloverAdapter(Adapter):
         el = max(self.elapsed(), 1e-6)
         yield {"t": "done", "tokens": n_tok, "sec": round(el, 2),
                "steps": n_step, "tok_s": tps or round(n_tok / el, 1)}
+
+    # ── 停止生成 ──────────────────────────────────────────
+    def close(self):
+        """客户端断开（点了「停止」）时 server 会调这个 —— 杀掉子进程。
+        常驻模式（persistent）不杀：那个 session 是跨请求共享的。"""
+        if self.cfg.get("persistent"):
+            return
+        proc = getattr(self, "_proc", None)
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        self._proc = None

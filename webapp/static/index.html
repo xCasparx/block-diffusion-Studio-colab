@@ -17,6 +17,7 @@
   <div class="picker">
     <select id="model" title="选择模型"></select>
     <span class="kind" id="kind"></span>
+    <select id="hist" title="最近的生成" class="hist"></select>
   </div>
 
   <div class="stats">
@@ -32,6 +33,7 @@
     <div class="panel-head">
       <h2>輸出</h2>
       <span class="hint" id="status">就緒</span>
+      <button id="copy" class="mini" type="button" title="複製輸出文字" disabled>複製</button>
     </div>
     <div class="out" id="out">
       <span class="placeholder">

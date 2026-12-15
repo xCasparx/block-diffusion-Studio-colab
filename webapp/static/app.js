@@ -463,3 +463,106 @@ loadModels().then(() => {
     if (saved) main.style.setProperty('--right-w', saved);
   } catch (_) {}
 })();
+
+
+// ── API 弹窗 ──────────────────────────────────────────
+let apiLang = 'curl';
+
+function apiBase() { return location.origin + '/v1'; }
+
+function apiSnippet(lang) {
+  const base = apiBase();
+  const model = $('model').value || 'mock';
+  const prompt = ($('prompt').value || 'Hello').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ');
+  const n = Math.min(parseInt($('n').value, 10) || 64, 256);
+
+  if (lang === 'curl') {
+    return `curl ${base}/chat/completions \\\n` +
+      `  -H "Content-Type: application/json" \\\n` +
+      `  -d '{\n` +
+      `    "model": "${model}",\n` +
+      `    "messages": [{"role": "user", "content": "${prompt}"}],\n` +
+      `    "max_tokens": ${n}\n` +
+      `  }'`;
+  }
+  if (lang === 'python') {
+    return `from openai import OpenAI\n\n` +
+      `client = OpenAI(base_url="${base}", api_key="EMPTY")\n` +
+      `resp = client.chat.completions.create(\n` +
+      `    model="${model}",\n` +
+      `    messages=[{"role": "user", "content": "${prompt}"}],\n` +
+      `    max_tokens=${n},\n` +
+      `)\n` +
+      `print(resp.choices[0].message.content)`;
+  }
+  return `const res = await fetch("${base}/chat/completions", {\n` +
+    `  method: "POST",\n` +
+    `  headers: { "Content-Type": "application/json" },\n` +
+    `  body: JSON.stringify({\n` +
+    `    model: "${model}",\n` +
+    `    messages: [{ role: "user", content: "${prompt}" }],\n` +
+    `    max_tokens: ${n},\n` +
+    `  }),\n` +
+    `});\n` +
+    `const data = await res.json();\n` +
+    `console.log(data.choices[0].message.content);`;
+}
+
+function renderApiSnippet() {
+  $('apiCode').textContent = apiSnippet(apiLang);
+  document.querySelectorAll('#apiTabs button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.lang === apiLang);
+  });
+}
+
+function openApi() {
+  $('apiBase').textContent = apiBase();
+  $('apiTryOut').hidden = true;
+  renderApiSnippet();
+  $('apiModal').hidden = false;
+}
+
+$('apiBtn').addEventListener('click', openApi);
+$('apiClose').addEventListener('click', () => { $('apiModal').hidden = true; });
+$('apiModal').addEventListener('click', (e) => {
+  if (e.target === $('apiModal')) $('apiModal').hidden = true;
+});
+document.querySelectorAll('#apiTabs button').forEach((b) => {
+  b.addEventListener('click', () => { apiLang = b.dataset.lang; renderApiSnippet(); });
+});
+$('apiCopyBase').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(apiBase()); } catch (_) {}
+  $('apiCopyBase').textContent = '已複製';
+  setTimeout(() => { $('apiCopyBase').textContent = '複製'; }, 1200);
+});
+$('apiCopyCode').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('apiCode').textContent); } catch (_) {}
+  $('apiCopyCode').textContent = '已複製';
+  setTimeout(() => { $('apiCopyCode').textContent = '複製代碼'; }, 1200);
+});
+$('apiTry').addEventListener('click', async () => {
+  const out = $('apiTryOut');
+  out.hidden = false;
+  out.textContent = '請求中…';
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: $('model').value,
+        messages: [{ role: 'user', content: $('prompt').value.trim() || 'hi' }],
+        max_tokens: Math.min(parseInt($('n').value, 10) || 64, 64),
+      }),
+    });
+    const d = await r.json();
+    out.textContent = `HTTP ${r.status} · ${Date.now() - t0} ms\n` +
+      JSON.stringify(d, null, 2).slice(0, 1800);
+  } catch (e) {
+    out.textContent = '請求失敗：' + e;
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('apiModal').hidden) { $('apiModal').hidden = true; }
+});

@@ -22,6 +22,7 @@
     <div class="stat" id="stat-ad"><label>接受/草稿</label><b id="s-ad">–</b></div>
   </div>
 
+  <button id="apiBtn" class="api-btn" type="button" title="OpenAI 兼容接口">API</button>
   <select id="hist" title="最近的生成" class="hist"></select>
 </header>
 
@@ -91,6 +92,54 @@
     <button id="go" type="submit">生成</button>
   </form>
 </footer>
+
+
+<div id="apiModal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-label="API 接口">
+    <div class="modal-head">
+      <h2>API 接口</h2>
+      <span class="hint">任何 OpenAI 兼容的客戶端都能直接用</span>
+      <button id="apiClose" class="mini" type="button">關閉</button>
+    </div>
+    <div class="modal-body">
+      <div class="api-base">
+        <label>Base URL</label>
+        <code id="apiBase">http://localhost/v1</code>
+        <button class="mini" id="apiCopyBase" type="button">複製</button>
+      </div>
+
+      <table class="api-table">
+        <thead><tr><th>方法</th><th>路徑</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><span class="meth get">GET</span></td><td><code>/v1/models</code></td><td>模型列表（OpenAI 格式）</td></tr>
+          <tr><td><span class="meth post">POST</span></td><td><code>/v1/chat/completions</code></td><td>對話補全，支持 <code>stream: true</code></td></tr>
+          <tr><td><span class="meth post">POST</span></td><td><code>/v1/completions</code></td><td>文本補全</td></tr>
+          <tr><td><span class="meth get">GET</span></td><td><code>/api/gen?model=&amp;prompt=&amp;n=</code></td><td>SSE 流，帶每步去噪事件（<code>step</code> / <code>commit</code> / <code>done</code>）</td></tr>
+          <tr><td><span class="meth get">GET</span></td><td><code>/api/models</code></td><td>工作室模型清單（含 <code>kind</code> / <code>block</code> / <code>unit</code>）</td></tr>
+        </tbody>
+      </table>
+
+      <div class="api-tabs" id="apiTabs">
+        <button type="button" data-lang="curl" class="on">cURL</button>
+        <button type="button" data-lang="python">Python</button>
+        <button type="button" data-lang="js">JavaScript</button>
+      </div>
+      <div class="api-codewrap">
+        <pre id="apiCode" class="api-code"></pre>
+        <button id="apiCopyCode" class="mini" type="button">複製代碼</button>
+      </div>
+
+      <div class="api-try">
+        <div class="api-try-head">
+          <b>試一試</b>
+          <span class="hint" id="apiTryHint">用當前模型和提示詞發一次請求</span>
+          <button id="apiTry" class="mini" type="button">發送</button>
+        </div>
+        <pre id="apiTryOut" class="api-out" hidden></pre>
+      </div>
+    </div>
+  </div>
+</div>
 
 <script src="/app.js"></script>
 </body>

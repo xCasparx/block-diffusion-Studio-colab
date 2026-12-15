@@ -36,7 +36,8 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | **CUDA 产物托管到 Release** | 34.9 MB，**10 秒恢复**（原来要编 45 分钟） | `v1.0-cuda-sm75` |
 | **Notebook 预编译方案验证** | 2 秒下产物 + 4 秒编 bd.cpp + CUDA0 确认 | 真机 |
 | **Notebook 核心 cell 验证** | **13.15 tok/s · 17 步 · 232 字符** | 真机 |
-| **协议测试套件** | 13 个用例，本地 10 秒，不需要 GPU | `tests/` |
+| **协议测试套件** | 18 个用例，本地 10 秒，不需要 GPU | `tests/` |
+| **FLUNG-8B 端到端（CPU）** | 编译通过、模型加载、step 事件带 blk、适配器解析 | 真机 |
 | FLUNG-8B 独立模块 | 可整体删除，已验证隔离 | `flung/` |
 | **通用 OpenAI 远端适配器** | 一个适配器解锁 llama-server / vLLM / SGLang | `adapters/remote.py` |
 | **K2-Horizon-3.7B** | **47.4 tok/s**（T4 GPU，3.8 GB 显存） | `k2/` |
@@ -153,7 +154,7 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 ---
 
-### P5 · 接入 FLUNG-8B（Black Forest Labs）— 🧩 代码已就绪，待真机构建
+### P5 · 接入 FLUNG-8B（Black Forest Labs）— ✅ CPU 已验证，CUDA 构建中
 
 **为什么值得**：这是**块扩散最正统的实现** —— BFL 把 FLUX 的 flow matching 搬到文本，
 **块大小 128**（Clover 是 8、Basil 是 32），32~64 步去噪，**每步出 4.8~6.5 个 token**。

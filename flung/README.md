@@ -44,6 +44,21 @@ COLAB_SESSION=你的会话 python3 webapp/server.py --port 8060
 
 ---
 
+## 验证结果（2026-12-15，CPU）
+
+**整条链路通了**（0.3 tok/s，CPU 慢是正常的）：
+
+```
+事件统计: {'meta': 1, 'step': 5, 'commit': 8, 'done': 1}
+正文: 'Hi! How can I help you today'
+done: {"t": "done", "tokens": 8, "sec": 30.82, "steps": 5, "tok_s": 0.3}
+```
+
+每步 JSON 带 `blk`，前端能画块分隔线。
+
+**CPU 构建约 4 分钟**（`-DGGML_CUDA=OFF`），CUDA 约 40 分钟。
+CUDA 产物会放到 Release 方便恢复（同 `v1.0-cuda-sm75` 的做法）。
+
 ## 构建踩过的坑（2026-12-15）
 
 **1. `-DLLAMA_BUILD_EXAMPLES=OFF` 会让 `llama-flung-cli` 目标不存在。**
@@ -53,6 +68,16 @@ flung 的目标定义在 `examples/flung/CMakeLists.txt`，关掉 examples 就
 
 **2. `stream_steps.py` 的 JSON 一开始没带 `blk`** —— 前端靠它画块分隔线和
 `b3` 标签，缺了可视化就少分组。已加块计数器（`i == 0` 时递增）。
+
+**2b. `stream_steps.py` 注入里 `vocab` 不在作用域。**
+`sample_block` 只有 `n_vocab` 成员，没有 `vocab` 变量 →
+`error: 'vocab' was not declared`。改成从 ctx 反查：
+`llama_model_get_vocab(llama_get_model(ctx))`。
+
+**2c. `--stable-stop` 提前结束 → 正文为空。**
+`last_step` 判断是 `i == steps-1`，但 stable-stop 让块在 i=4 就结束（steps=64）→
+所有 state 都是 `pending` → 适配器找不到 accept → 正文空。
+修法：没有 accept 时用最后一步的 cands（它们就是最终 ids）。
 
 **3. `stderr=PIPE` 必须后台排空** —— `-v` 会打大量日志，管道写满后子进程
 阻塞在 `pipe_write`（同一个坑在 `serve_session` 和 notebook 里都踩过）。

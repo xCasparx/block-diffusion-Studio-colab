@@ -25,6 +25,8 @@ INJECT = r'''
                 static int blk_counter = -1;
                 if (i == 0) blk_counter++;
                 printf("{\"t\":\"step\",\"i\":%d,\"blk\":%d,\"cands\":[", i, blk_counter);
+                // sample_block 里没有 vocab 变量（只有 n_vocab 成员）—— 从 ctx 反查
+                const llama_vocab * vocab = llama_model_get_vocab(llama_get_model(ctx));
                 for (int r = 0; r < n; ++r) {
                     char pbuf[128] = {0};
                     int pl = llama_token_to_piece(vocab, ids[r], pbuf, sizeof(pbuf), 0, false);

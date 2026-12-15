@@ -160,6 +160,11 @@ class FlungAdapter(Adapter):
         if last_step:
             final = [c for c in last_step.get("cands", [])
                      if c.get("state") == "accept"]
+            if not final:
+                # --stable-stop 提前结束时，最后一步的 i 不是 steps-1，
+                # 所以 state 全是 pending（实测 i=0..4 而 steps=64）。
+                # 但最后一步的 ids 就是最终提交的 token，直接用它们。
+                final = [c for c in last_step.get("cands", []) if c.get("x")]
             for c in final:
                 if c.get("x"):
                     yield {"t": "commit", "x": c["x"]}

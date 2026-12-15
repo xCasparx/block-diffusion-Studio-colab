@@ -95,6 +95,16 @@ class TestFlungAdapter(unittest.TestCase):
         evs = list(a.generate("hi", 8))
         self.assertEqual(evs[-1]["tok_s"], 8.0)
 
+    def test_stable_stop_all_pending(self):
+        """--stable-stop 提前结束：最后一步 i 不是 steps-1，state 全是 pending。
+        这时要退回用最后一步的 cands 当正文（实测正文为空 bug）。"""
+        # 用 steps=99 让假 CLI 的 i 永远到不了 steps-1
+        a = self.make(steps=99)
+        evs = list(a.generate("hi", 8))
+        text = "".join(e["x"] for e in evs if e["t"] == "commit")
+        self.assertTrue(len(text) > 0, "全是 pending 时正文不能为空")
+        self.assertEqual(evs[-1]["t"], "done")
+
     def test_raw_text_fallback(self):
         """没打 stream_steps 补丁时退化成块级纯文本。"""
         a = self.make(stream_steps=False)

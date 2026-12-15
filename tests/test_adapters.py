@@ -209,5 +209,58 @@ class TestServeSession(unittest.TestCase):
             s.close()
 
 
+
+
+class TestCloverPersistent(unittest.TestCase):
+    """clover 的常驻模式（ServeSession）—— 10.6× 加速那条路径。"""
+
+    def setUp(self):
+        fd, self.path = tempfile.mkstemp(suffix=".py")
+        os.write(fd, FAKE_BD.encode())
+        os.close(fd)
+        os.chmod(self.path, 0o755)
+        from adapters.clover import CloverAdapter
+        CloverAdapter._sessions.clear()
+
+    def tearDown(self):
+        from adapters.clover import CloverAdapter
+        for s in CloverAdapter._sessions.values():
+            try:
+                s.close()
+            except Exception:
+                pass
+        CloverAdapter._sessions.clear()
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+
+    def test_persistent_generate(self):
+        from adapters.clover import CloverAdapter
+        a = CloverAdapter({
+            "id": "clover", "bin": self.path, "gguf": "/nonexistent",
+            "persistent": True, "steps_pb": 8, "block": 8, "n_default": 32,
+        })
+        evs = list(a.generate("hi", 16))
+        types = [e["t"] for e in evs]
+        self.assertEqual(types[0], "meta")
+        self.assertIn("step", types)
+        self.assertIn("commit", types)
+        self.assertEqual(types[-1], "done")
+
+    def test_session_reused(self):
+        """第二次请求不该重启进程（同一个 session）。"""
+        from adapters.clover import CloverAdapter
+        a = CloverAdapter({
+            "id": "clover", "bin": self.path, "gguf": "/nonexistent",
+            "persistent": True, "steps_pb": 8, "block": 8, "n_default": 32,
+        })
+        list(a.generate("hi", 16))
+        s1 = list(CloverAdapter._sessions.values())[0]
+        list(a.generate("hi again", 16))
+        s2 = list(CloverAdapter._sessions.values())[0]
+        self.assertIs(s1, s2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

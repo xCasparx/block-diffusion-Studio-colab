@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>擴散模型工作室</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1a17'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23e8a33d'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23e8a33d' stroke-opacity='.35' stroke-width='1.5' stroke-dasharray='2 3'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23f5f2ea'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23c0741a'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23c0741a' stroke-opacity='.4' stroke-width='1.5' stroke-dasharray='2 3'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -15,22 +15,32 @@
     <h1>擴散模型<em>工作室</em></h1>
   </div>
 
-  <div class="picker">
-    <select id="model" title="选择模型"></select>
-    <span class="kind" id="kind"></span>
-    <span class="model-info" id="model-info"></span>
-    <select id="hist" title="最近的生成" class="hist"></select>
-  </div>
-
   <div class="stats" id="stats" hidden>
     <div class="stat"><label>速度</label><b id="s-toks">–</b><i>tok/s</i></div>
     <div class="stat" id="stat-rate"><label>接受率</label><b id="s-rate">–</b><i>%</i></div>
     <div class="stat"><label id="l-steps">步數</label><b id="s-steps">–</b></div>
     <div class="stat" id="stat-ad"><label>接受/草稿</label><b id="s-ad">–</b></div>
   </div>
+
+  <select id="hist" title="最近的生成" class="hist"></select>
 </header>
 
 <main>
+  <aside class="sidebar">
+    <div class="side-title">模型</div>
+    <div class="models" id="models"></div>
+    <div class="side-foot">
+      <span class="kind" id="kind"></span>
+      <span class="model-info" id="model-info"></span>
+    </div>
+    <div class="side-title">設定</div>
+    <label class="field" for="n" title="最多生成多少個 token">
+      <span>長度</span>
+      <input id="n" type="number" value="160" min="8" max="512">
+    </label>
+    <select id="model" hidden></select>
+  </aside>
+
   <section class="panel out-panel">
     <div class="panel-head">
       <h2>輸出</h2>
@@ -77,9 +87,7 @@
 <footer>
   <form id="form">
     <input id="prompt" type="text" autocomplete="off"
-           placeholder="Write a Python function that checks whether a number is prime.">
-    <label class="n-label" for="n" title="最多生成多少個 token">長度</label>
-    <input id="n" type="number" value="160" min="8" max="512" title="最多生成多少個 token">
+           placeholder="輸入一句話，例如：Write a Python function that checks whether a number is prime.">
     <button id="go" type="submit">生成</button>
   </form>
 </footer>

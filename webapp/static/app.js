@@ -277,25 +277,55 @@ function generate(prompt, n, model) {
   });
 }
 
+let MODELS = [];
+
+function renderModelCards() {
+  const box = $('models');
+  box.innerHTML = '';
+  MODELS.forEach((m) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mcard' + (m.id === $('model').value ? ' active' : '');
+    b.dataset.id = m.id;
+    b.title = m.note || '';
+    b.innerHTML = `<span class="mname">${m.name}</span>` +
+      `<span class="mmeta">${KIND_LABEL[m.kind] || m.kind || ''}${m.block ? ' · 塊 ' + m.block : ''}</span>`;
+    b.addEventListener('click', () => selectModel(m.id));
+    box.appendChild(b);
+  });
+}
+
+function selectModel(id) {
+  const sel = $('model');
+  if (sel.value === id) return;
+  sel.value = id;
+  document.querySelectorAll('.mcard').forEach((c) => {
+    c.classList.toggle('active', c.dataset.id === id);
+  });
+  sel.dispatchEvent(new Event('change'));
+}
+
 async function loadModels() {
   // 返回 promise，供 ?auto=1 等待
   try {
     const r = await fetch('/api/models');
     const data = await r.json();
+    MODELS = data.models || [];
     const sel = $('model');
     sel.innerHTML = '';
-    data.models.forEach((m) => {
+    MODELS.forEach((m) => {
       const o = document.createElement('option');
       o.value = m.id;
       o.textContent = m.name;
       sel.appendChild(o);
     });
     // 默认选 mock（演示用）—— 第一次打开不该选中需要 GPU 的模型
-    const def = data.models.find((m) => m.id === 'mock') || data.models[0];
+    const def = MODELS.find((m) => m.id === 'mock') || MODELS[0];
     if (def) {
       sel.value = def.id;
       applyMeta(def);
     }
+    renderModelCards();
   } catch (e) {
     statusEl.textContent = '⚠ 取模型清單失敗';
   }
@@ -375,6 +405,9 @@ function syncUrl(prompt, n, model) {
 }
 
 $('model').addEventListener('change', () => {
+  document.querySelectorAll('.mcard').forEach((c) => {
+    c.classList.toggle('active', c.dataset.id === $('model').value);
+  });
   const opt = $('model').selectedOptions[0];
   if (opt) {
     // 从清单里找回 meta

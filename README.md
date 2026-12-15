@@ -14,7 +14,7 @@
 | **Clover-35B-A3B** | 35B / 3B 激活 | 块扩散（block 8） | **13.5 tok/s** | ✅ 完整可用 |
 | **Basil-1B-TSD** | 1B | 块扩散（block 32） | **7.3 tok/s** | ✅ 完整可用 |
 | `mock` | — | 回放固定轨迹 | 即时 | 演示 / 测客户端 |
-| `FLUNG-8B`（可选） | 7.9B | 块扩散（block 128） | 待测 | 🧩 独立模块，见 [flung/](flung/) |
+| `FLUNG-8B`（可选） | 7.9B | 块扩散（block 128） | CPU 0.3 / CUDA 构建中 | 🧩 独立模块，见 [flung/](flung/) |
 | **K2-Horizon-3.7B** | 3.7B | **AR**（512K 上下文） | **47.4 tok/s** | 🧩 独立模块，见 [k2/](k2/) |
 
 ### 为什么 ZAYA 的 BD 不可行

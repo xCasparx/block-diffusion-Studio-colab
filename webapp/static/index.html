@@ -22,7 +22,7 @@
     <select id="hist" title="最近的生成" class="hist"></select>
   </div>
 
-  <div class="stats">
+  <div class="stats" id="stats" hidden>
     <div class="stat"><label>速度</label><b id="s-toks">–</b><i>tok/s</i></div>
     <div class="stat" id="stat-rate"><label>接受率</label><b id="s-rate">–</b><i>%</i></div>
     <div class="stat"><label id="l-steps">步數</label><b id="s-steps">–</b></div>
@@ -39,13 +39,16 @@
       <button id="export" class="mini" type="button" title="匯出這次生成的步驟數據（JSON）" disabled>匯出</button>
     </div>
     <div id="err" class="err-banner" hidden></div>
-    <div class="out" id="out">
-      <span class="placeholder">
-        <b>擴散模型工作室</b>
-        選一個模型，輸入提示詞 —— 右邊會實時顯示每一步的並行候選：
-        綠 = 已定稿，琥珀 = 剛定稿，黃 = 還在去噪，灰 = 還是 mask。<br><br>
-        選 <code>Mock</code> 可以先看效果（不載入模型，秒出）。
-      </span>
+    <div class="out" id="out" hidden></div>
+    <div id="onboard" class="onboard">
+      <h3>選一個模型，輸入一句話，<br>看它一個字一個字寫出來</h3>
+      <p>右邊會實時顯示它的「思考過程」—— 每一步並行猜出幾個詞，對的留下、錯的改掉。</p>
+      <div class="examples">
+        <button type="button" data-p="Write a Python function that checks whether a number is prime.">寫一個判斷質數的函數</button>
+        <button type="button" data-p="用三句話解釋什麼是擴散模型。">解釋什麼是擴散模型</button>
+        <button type="button" data-p="寫一首關於秋天的短詩。">寫一首關於秋天的短詩</button>
+      </div>
+      <p class="tip">想先看效果？選 <code>Mock</code>（演示用，不載入模型，秒出）。</p>
     </div>
   </section>
 
@@ -56,14 +59,17 @@
       <h2>步驟時間線</h2>
       <span class="hint" id="steps-hint">每一步並行提出若干候選，綠=採納、灰=丟棄</span>
     </div>
-    <div class="legend">
+    <div class="legend" id="legend" hidden>
       <span><i class="sw ok"></i>已定稿</span>
       <span><i class="sw just"></i>這步剛定稿</span>
       <span><i class="sw pend"></i>去噪中</span>
       <span><i class="sw empty"></i>還是 mask</span>
     </div>
     <div class="steps" id="steps">
-      <span class="placeholder">這裡會按時間順序列出每一步</span>
+      <div id="steps-empty" class="steps-empty">
+        <b>這裡會顯示它怎麼一步步寫出來</b>
+        生成開始後，每一步的候選詞都會列在這裡。
+      </div>
     </div>
   </section>
 </main>
@@ -72,7 +78,8 @@
   <form id="form">
     <input id="prompt" type="text" autocomplete="off"
            placeholder="Write a Python function that checks whether a number is prime.">
-    <input id="n" type="number" value="160" min="8" max="512" title="生成 token 数">
+    <label class="n-label" for="n" title="最多生成多少個 token">長度</label>
+    <input id="n" type="number" value="160" min="8" max="512" title="最多生成多少個 token">
     <button id="go" type="submit">生成</button>
   </form>
 </footer>

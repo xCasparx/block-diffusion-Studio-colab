@@ -624,3 +624,78 @@ footer {
   height: 1px;
   background: var(--line);
 }
+
+
+/* ── 空状态：onboarding ─────────────────────────── */
+.onboard {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 0 48px 48px;
+  max-width: 640px;
+}
+.onboard[hidden] { display: none; }
+.onboard h3 {
+  margin: 0;
+  font: 600 22px/1.45 var(--sans);
+  color: var(--fg);
+  letter-spacing: .01em;
+}
+.onboard p {
+  margin: 0;
+  font: 13.5px/1.7 var(--sans);
+  color: var(--dim);
+}
+.onboard .tip { font-size: 12.5px; color: var(--dimmer); }
+.onboard code {
+  font: 12px var(--mono);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 245, 230, .06);
+  color: var(--dim);
+}
+.examples { display: flex; flex-wrap: wrap; gap: 8px; }
+.examples button {
+  padding: 7px 14px;
+  font: 12.5px var(--sans);
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.examples button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 时间线空状态 */
+.steps-empty {
+  margin: 18px 4px;
+  padding: 26px 18px;
+  text-align: center;
+  border: 1px dashed var(--line-2);
+  border-radius: 10px;
+  font: 12.5px/1.8 var(--sans);
+  color: var(--dimmer);
+}
+.steps-empty b {
+  display: block;
+  color: var(--dim);
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+/* n 的标签 */
+.n-label {
+  align-self: center;
+  font: 11px var(--sans);
+  color: var(--dimmer);
+  margin-left: 2px;
+  white-space: nowrap;
+}
+
+
+/* hidden 属性要能压过 .stats / .legend 自己的 display:flex */
+[hidden] { display: none !important; }

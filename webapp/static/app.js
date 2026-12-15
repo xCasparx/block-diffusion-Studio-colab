@@ -90,6 +90,11 @@ function reset() {
   $('export').disabled = true;
   runSteps = [];
   showError('');
+  // 生成开始了：收起 onboarding，露出输出区、图例和统计
+  $('out').hidden = false;
+  $('onboard').hidden = true;
+  $('legend').hidden = false;
+  $('stats').hidden = false;
 }
 
 function setBusy(on) {
@@ -244,6 +249,11 @@ function generate(prompt, n, model) {
     showError(msg);
     if (es) { es.close(); es = null; }
     setBusy(false);
+    if (!out.innerText.trim()) {
+      $('onboard').hidden = false;
+      $('out').hidden = true;
+      $('legend').hidden = true;
+    }
   });
 
   es.addEventListener('done', (e) => {
@@ -280,7 +290,12 @@ async function loadModels() {
       o.textContent = m.name;
       sel.appendChild(o);
     });
-    if (data.models.length) applyMeta(data.models[0]);
+    // 默认选 mock（演示用）—— 第一次打开不该选中需要 GPU 的模型
+    const def = data.models.find((m) => m.id === 'mock') || data.models[0];
+    if (def) {
+      sel.value = def.id;
+      applyMeta(def);
+    }
   } catch (e) {
     statusEl.textContent = '⚠ 取模型清單失敗';
   }
@@ -322,6 +337,14 @@ $('prompt').addEventListener('keydown', (e) => {
 });
 let promptHistIdx = -1;
 $('prompt').addEventListener('input', () => { promptHistIdx = -1; });
+
+document.querySelectorAll('.examples button').forEach((b) => {
+  b.addEventListener('click', () => {
+    $('prompt').value = b.dataset.p || '';
+    if (form.requestSubmit) form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { cancelable: true }));
+  });
+});
 
 $('copy').addEventListener('click', async () => {
   const txt = out.innerText.trim();

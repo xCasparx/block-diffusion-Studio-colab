@@ -103,6 +103,8 @@ function setBusy(on) {
 function stopGen(msg) {
   if (es) { es.close(); es = null; }
   setBusy(false);
+  $('copy').disabled = !out.innerText.trim();
+  $('export').disabled = !runSteps.length;
   if (msg) statusEl.textContent = msg;
 }
 

@@ -19,6 +19,7 @@ let es = null;
 let modelInfo = null;
 let committed = 0;
 let freshSpan = null;
+let runSteps = [];        // 本次生成的 step 事件（导出用）
 let generating = false;   // 生成中：按钮变「停止」
 let timer = null;         // 生成计时器
 
@@ -86,6 +87,8 @@ function reset() {
   freshSpan = null;
   ['s-toks', 's-rate', 's-steps', 's-ad'].forEach((k) => setStat(k, '–'));
   $('copy').disabled = true;
+  $('export').disabled = true;
+  runSteps = [];
   showError('');
 }
 
@@ -116,6 +119,7 @@ function appendText(txt) {
 }
 
 function renderStep(ev) {
+  runSteps.push(ev);
   const row = document.createElement('div');
   row.className = 'step';
   // 块切换：插一行块标题（比一道细线清楚），首行再加 blk-start
@@ -252,6 +256,7 @@ function generate(prompt, n, model) {
     setBusy(false);
     const txt = out.innerText.trim();
     $('copy').disabled = !txt;
+    $('export').disabled = !runSteps.length;
     if (txt) {
       saveHist({ prompt: $('prompt').value.trim(), model: $('model').value,
                  n: parseInt($('n').value, 10) || 160, text: txt,
@@ -288,6 +293,33 @@ form.addEventListener('submit', (e) => {
   syncUrl(p, nv, $('model').value);
   generate(p, nv, $('model').value);
 });
+
+$('export').addEventListener('click', () => {
+  const data = {
+    model: $('model').value, prompt: $('prompt').value.trim(),
+    n: parseInt($('n').value, 10) || 160,
+    text: out.innerText.trim(), steps: runSteps,
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `studio-${$('model').value}-${Date.now()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+
+// 提示词历史：↑ 键回填上一次的提示词
+$('prompt').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowUp') return;
+  const h = loadHist().map((x) => x.prompt).filter(Boolean);
+  if (!h.length) return;
+  e.preventDefault();
+  const i = promptHistIdx < 0 ? 0 : Math.min(h.length - 1, promptHistIdx + 1);
+  promptHistIdx = i;
+  $('prompt').value = h[i];
+});
+let promptHistIdx = -1;
+$('prompt').addEventListener('input', () => { promptHistIdx = -1; });
 
 $('copy').addEventListener('click', async () => {
   const txt = out.innerText.trim();

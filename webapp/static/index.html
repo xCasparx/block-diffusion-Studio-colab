@@ -116,6 +116,7 @@
           <tr><td><span class="meth post">POST</span></td><td><code>/v1/completions</code></td><td>文本補全</td></tr>
           <tr><td><span class="meth get">GET</span></td><td><code>/api/gen?model=&amp;prompt=&amp;n=</code></td><td>SSE 流，帶每步去噪事件（<code>step</code> / <code>commit</code> / <code>done</code>）</td></tr>
           <tr><td><span class="meth get">GET</span></td><td><code>/api/models</code></td><td>工作室模型清單（含 <code>kind</code> / <code>block</code> / <code>unit</code>）</td></tr>
+          <tr><td><span class="meth get">GET</span></td><td><code>/health</code></td><td>健康檢查（status + 已啟用模型）</td></tr>
         </tbody>
       </table>
 

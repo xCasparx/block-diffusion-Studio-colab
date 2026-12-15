@@ -7,8 +7,9 @@
 
 ## 一句话现状
 
-**工作台跑通了**：三个模型（ZAYA / Clover / Basil）都能在网页和 OpenAI API 上用，
+**工作台跑通了**：五个模型（ZAYA / Clover / Basil / K2 / Mock）都能在网页和 OpenAI API 上用，
 Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散已确认不可行**（权重缺失）。
+可选模块：FLUNG-8B（CPU 已验证，CUDA 构建中）、K2-Horizon（AR，47.4 tok/s）。
 
 ---
 
@@ -32,6 +33,7 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | 传输方式重构 | `colab ssh` → `colab exec`（绕开 429） | `adapters/base.py` |
 | **模型加载 102s → 一次** | 第 2 次起 10.4s（**10.6×**） | `adapters/serve_session.py` |
 | 界面重做 | 暖炭+琥珀、左右分栏、块分隔、刚定稿高亮 | `static/style.css` |
+| 界面大改（v2） | 浅色纸本主题、左侧模型栏、可拖分栏、API 弹窗 | `static/` |
 | 一体化 Notebook | 17 个 cell，Colab 里直接看块内去噪 | `studio.ipynb` |
 | **CUDA 产物托管到 Release** | 34.9 MB，**10 秒恢复**（原来要编 45 分钟） | `v1.0-cuda-sm75` |
 | **Notebook 预编译方案验证** | 2 秒下产物 + 4 秒编 bd.cpp + CUDA0 确认 | 真机 |
@@ -158,7 +160,7 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 **为什么值得**：这是**块扩散最正统的实现** —— BFL 把 FLUX 的 flow matching 搬到文本，
 **块大小 128**（Clover 是 8、Basil 是 32），32~64 步去噪，**每步出 4.8~6.5 个 token**。
-可视化的观赏性是现有三个模型里最强的。
+可视化的观赏性是现有模型里最强的。
 
 **模型**：`black-forest-labs/flung-8b`，7.9B（含 embedding 9.0B），Qwen3 tokenizer，
 CC BY-NC 4.0（**仅限非商用研究**）。

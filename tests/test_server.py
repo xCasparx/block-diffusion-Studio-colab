@@ -90,6 +90,31 @@ class TestServer(unittest.TestCase):
         read_sse(f"{BASE}/api/gen?model=mock&prompt=hi&n=16")
         self.assertLess(time.time() - t0, 30, "SSE 没在生成结束后关闭连接")
 
+    def test_health(self):
+        with urllib.request.urlopen(f"{BASE}/health", timeout=5) as r:
+            d = json.loads(r.read())
+        self.assertEqual(d["status"], "ok")
+        self.assertIn("mock", d["models"])
+
+    def test_cors_header(self):
+        with urllib.request.urlopen(f"{BASE}/v1/models", timeout=5) as r:
+            self.assertEqual(r.headers.get("Access-Control-Allow-Origin"), "*")
+
+    def test_options_preflight(self):
+        req = urllib.request.Request(f"{BASE}/v1/chat/completions", method="OPTIONS")
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual(r.status, 204)
+            self.assertIn("POST", r.headers.get("Access-Control-Allow-Methods", ""))
+
+    def test_openai_completions(self):
+        body = json.dumps({"model": "mock", "prompt": "hi", "max_tokens": 16}).encode()
+        req = urllib.request.Request(f"{BASE}/v1/completions", data=body,
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            d = json.loads(r.read())
+        self.assertIn("choices", d)
+        self.assertTrue(d["choices"][0]["text"])
+
     def test_openai_chat(self):
         body = json.dumps({
             "model": "mock",

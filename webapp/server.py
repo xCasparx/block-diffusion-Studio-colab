@@ -58,6 +58,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def end_headers(self):
+        # 所有响应都带 CORS —— 别的网页/工具可以直接调 /v1 接口
+        self.send_header("Access-Control-Allow-Origin", "*")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         if u.path == "/api/models":
@@ -66,6 +78,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_gen(u.query)
         if u.path == "/v1/models":
             return self.oai_models()
+        if u.path == "/health":
+            return self.health()
         return self.serve_static(u.path)
 
     def do_POST(self):
@@ -90,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
         if not fp.startswith(STATIC) or not os.path.isfile(fp):
             self.send_error(404)
             return
-        body = open(fp, "rb").read()
+        with open(fp, "rb") as f:
+            body = f.read()
         self.send_response(200)
         self.send_header("Content-Type", MIME.get(os.path.splitext(fp)[1], "application/octet-stream"))
         self.send_header("Content-Length", str(len(body)))
@@ -115,6 +130,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def health(self):
+        b = json.dumps({
+            "status": "ok",
+            "models": [m["id"] for m in STATE["models"]],
+            "time": int(time.time()),
+        }, ensure_ascii=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", MIME[".json"])
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
 
     def jerr(self, code, msg):
         b = json.dumps({"error": {"message": msg, "type": "invalid_request_error"}},
@@ -170,6 +197,30 @@ class Handler(BaseHTTPRequestHandler):
                 parts.append(content)
         return "\n".join(parts)
 
+    def _collect(self, cfg, prompt, n):
+        """跑一次生成，收集成 (text, tokens, err)。非流式接口共用。"""
+        text = ""
+        tokens = 0
+        adapter = None
+        try:
+            adapter = build_adapter(cfg)
+            for ev in adapter.generate(prompt, n):
+                if ev.get("t") == "commit":
+                    text += ev.get("x", "")
+                    tokens += 1
+                elif ev.get("t") == "error":
+                    return text, tokens, ev.get("msg", "engine error")
+        except Exception as e:
+            return text, tokens, str(e)
+        finally:
+            # 之前非流式路径没关 adapter —— clover 的子进程会残留
+            if adapter is not None:
+                try:
+                    adapter.close()
+                except Exception:
+                    pass
+        return text, tokens, None
+
     def _completion_id(self):
         return "chatcmpl-" + os.urandom(8).hex()
 
@@ -189,18 +240,9 @@ class Handler(BaseHTTPRequestHandler):
         created = int(time.time())
 
         if not stream:
-            text = ""
-            usage_tok = 0
-            try:
-                adapter = build_adapter(cfg)
-                for ev in adapter.generate(prompt, n):
-                    if ev.get("t") == "commit":
-                        text += ev.get("x", "")
-                        usage_tok += 1
-                    elif ev.get("t") == "error":
-                        return self.jerr(500, ev.get("msg", "engine error"))
-            except Exception as e:
-                return self.jerr(500, str(e))
+            text, usage_tok, err = self._collect(cfg, prompt, n)
+            if err:
+                return self.jerr(500, err)
             resp = {
                 "id": cid, "object": "chat.completion", "created": created,
                 "model": model,
@@ -233,6 +275,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         chunk({"role": "assistant", "content": ""})
+        adapter = None
         try:
             adapter = build_adapter(cfg)
             for ev in adapter.generate(prompt, n):
@@ -245,8 +288,17 @@ class Handler(BaseHTTPRequestHandler):
                         ensure_ascii=False).encode() + b"\n\n")
                     self.wfile.flush()
         except Exception as e:
-            self.wfile.write(b"data: " + json.dumps(
-                {"error": {"message": str(e)}}).encode() + b"\n\n")
+            try:
+                self.wfile.write(b"data: " + json.dumps(
+                    {"error": {"message": str(e)}}).encode() + b"\n\n")
+            except Exception:
+                pass
+        finally:
+            if adapter is not None:
+                try:
+                    adapter.close()
+                except Exception:
+                    pass
         chunk({}, finish="stop")
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
@@ -262,16 +314,9 @@ class Handler(BaseHTTPRequestHandler):
         if not str(prompt).strip():
             return self.jerr(400, "empty prompt")
         n = max(8, min(1024, int(body.get("max_tokens") or 256)))
-        text = ""
-        try:
-            adapter = build_adapter(cfg)
-            for ev in adapter.generate(str(prompt), n):
-                if ev.get("t") == "commit":
-                    text += ev.get("x", "")
-                elif ev.get("t") == "error":
-                    return self.jerr(500, ev.get("msg", "engine error"))
-        except Exception as e:
-            return self.jerr(500, str(e))
+        text, _tok, err = self._collect(cfg, str(prompt), n)
+        if err:
+            return self.jerr(500, err)
         resp = {"id": "cmpl-" + os.urandom(6).hex(), "object": "text_completion",
                 "created": int(time.time()), "model": model,
                 "choices": [{"index": 0, "text": text, "finish_reason": "stop"}]}

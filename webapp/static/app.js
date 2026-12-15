@@ -426,15 +426,11 @@ loadModels().then(() => {
   if (q.get('prompt')) $('prompt').value = q.get('prompt');
   if (q.get('n')) $('n').value = parseInt(q.get('n'), 10) || 160;
   if (q.get('model') && [...$('model').options].some((o) => o.value === q.get('model'))) {
-    $('model').value = q.get('model');
-    fetch('/api/models').then((r) => r.json()).then((d) => {
-      const m = d.models.find((x) => x.id === q.get('model'));
-      if (m) applyMeta(m);
-    });
+    selectModel(q.get('model'));
   }
   if (q.get('auto') === '1') {
     const m = q.get('model');
-    if (m && [...$('model').options].some((o) => o.value === m)) $('model').value = m;
+    if (m && [...$('model').options].some((o) => o.value === m)) selectModel(m);
     const n = parseInt(q.get('n') || '64', 10);
     $('n').value = n;
     setTimeout(() => generate($('prompt').value, n, $('model').value), 150);

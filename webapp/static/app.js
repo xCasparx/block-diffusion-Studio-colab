@@ -31,6 +31,13 @@ const KIND_LABEL = {
 
 function setStat(id, v) { $(id).textContent = v; }
 
+function showError(msg) {
+  const el = $('err');
+  if (!msg) { el.hidden = true; el.textContent = ''; return; }
+  el.hidden = false;
+  el.textContent = '⚠ ' + msg;
+}
+
 // ── 历史记录（localStorage，刷新不丢）──────────────
 const HIST_KEY = 'studio_history_v1';
 function loadHist() {
@@ -79,6 +86,7 @@ function reset() {
   freshSpan = null;
   ['s-toks', 's-rate', 's-steps', 's-ad'].forEach((k) => setStat(k, '–'));
   $('copy').disabled = true;
+  showError('');
 }
 
 function setBusy(on) {
@@ -110,11 +118,14 @@ function appendText(txt) {
 function renderStep(ev) {
   const row = document.createElement('div');
   row.className = 'step';
-  // 块切换时画一道分隔线，扫读时能分组
-  if (ev.blk != null && lastBlk != null && ev.blk !== lastBlk) {
-    row.classList.add('blk-start');
+  // 块切换：插一行块标题（比一道细线清楚），首行再加 blk-start
+  if (ev.blk != null && ev.blk !== lastBlk) {
+    const bh = document.createElement('div');
+    bh.className = 'blk-head';
+    bh.textContent = `塊 b${ev.blk}`;
+    stepsEl.appendChild(bh);
+    lastBlk = ev.blk;
   }
-  if (ev.blk != null) lastBlk = ev.blk;
 
   const head = document.createElement('div');
   head.className = 'step-head';
@@ -175,6 +186,11 @@ function applyMeta(m) {
   $('l-steps').textContent = m.kind === 'block-diffusion' ? '去噪步' : '步數';
   $('steps-hint').textContent = m.note
     || `每一步並行提出若干候選，綠=採納、灰=丟棄`;
+  const parts = [];
+  if (m.block) parts.push(`塊 ${m.block}`);
+  if (m.unit) parts.push(m.unit);
+  $('model-info').textContent = parts.join(' · ');
+  $('model').title = m.note || '';
   const isSpec = m.kind === 'speculative';
   $('stat-rate').style.display = isSpec ? '' : 'none';
   $('stat-ad').style.display = isSpec ? '' : 'none';
@@ -219,6 +235,7 @@ function generate(prompt, n, model) {
     let msg = '連接中斷';
     try { msg = JSON.parse(e.data).msg || msg; } catch (_) {}
     statusEl.textContent = '⚠ ' + msg;
+    showError(msg);
     if (es) { es.close(); es = null; }
     setBusy(false);
   });
@@ -267,7 +284,9 @@ form.addEventListener('submit', (e) => {
   if (generating) { stopGen('已停止'); return; }
   const p = $('prompt').value.trim();
   if (!p) { $('prompt').focus(); return; }
-  generate(p, parseInt($('n').value, 10) || 160, $('model').value);
+  const nv = parseInt($('n').value, 10) || 160;
+  syncUrl(p, nv, $('model').value);
+  generate(p, nv, $('model').value);
 });
 
 $('copy').addEventListener('click', async () => {
@@ -280,6 +299,23 @@ $('copy').addEventListener('click', async () => {
     setTimeout(() => { b.textContent = '複製'; b.classList.remove('done'); }, 1500);
   } catch (_) {}
 });
+
+// 快捷键：Esc 停止 / Ctrl(⌘)+Enter 生成
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && generating) { stopGen('已停止'); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit'));
+  }
+});
+
+function syncUrl(prompt, n, model) {
+  try {
+    const q = new URLSearchParams();
+    q.set('prompt', prompt); q.set('n', String(n)); q.set('model', model);
+    history.replaceState(null, '', '?' + q.toString());
+  } catch (_) {}
+}
 
 $('model').addEventListener('change', () => {
   const opt = $('model').selectedOptions[0];
@@ -297,6 +333,15 @@ renderHist();
 loadModels().then(() => {
   // ?auto=1&model=basil&n=64 —— 打开就自动跑一次（演示/截图用）
   const q = new URLSearchParams(location.search);
+  if (q.get('prompt')) $('prompt').value = q.get('prompt');
+  if (q.get('n')) $('n').value = parseInt(q.get('n'), 10) || 160;
+  if (q.get('model') && [...$('model').options].some((o) => o.value === q.get('model'))) {
+    $('model').value = q.get('model');
+    fetch('/api/models').then((r) => r.json()).then((d) => {
+      const m = d.models.find((x) => x.id === q.get('model'));
+      if (m) applyMeta(m);
+    });
+  }
   if (q.get('auto') === '1') {
     const m = q.get('model');
     if (m && [...$('model').options].some((o) => o.value === m)) $('model').value = m;

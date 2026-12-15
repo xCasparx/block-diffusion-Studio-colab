@@ -574,3 +574,45 @@ footer {
 /* ── 历史记录下拉 ─────────────────────────────── */
 .hist { max-width: 150px; opacity: .75; }
 .hist:hover { opacity: 1; }
+
+
+/* ── 错误横幅 ─────────────────────────────────── */
+.err-banner {
+  margin: 0 32px 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(217, 119, 87, .45);
+  border-left: 3px solid #d97757;
+  border-radius: 6px;
+  background: rgba(217, 119, 87, .08);
+  color: #e8b5a4;
+  font: 12.5px/1.6 var(--sans);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ── 模型信息（模型名右边的参数）──────────────── */
+.model-info {
+  font: 11px var(--sans);
+  color: var(--dimmer);
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+
+/* ── 块标题行 ─────────────────────────────────── */
+.blk-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 2px;
+  padding: 0 8px;
+  font: 600 10px var(--mono);
+  letter-spacing: .08em;
+  color: var(--accent);
+  opacity: .9;
+}
+.blk-head::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}

@@ -71,6 +71,21 @@ print(c.chat.completions.create(model='clover',
 
 **没有 GPU 也能试**：`model='mock'` 不加载任何模型，回放一段固定的块扩散轨迹。
 
+### 接口一览
+
+网页右上角「**API**」按钮里有同样的表 + 可复制的 cURL / Python / JS 片段 + 一个「試一試」按钮。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/v1/models` | 模型列表（OpenAI 格式） |
+| `POST` | `/v1/chat/completions` | 对话补全，支持 `stream: true` |
+| `POST` | `/v1/completions` | 文本补全 |
+| `GET` | `/api/gen?model=&prompt=&n=` | SSE 流，带每步去噪事件（`step` / `commit` / `done`） |
+| `GET` | `/api/models` | 工作室模型清单（含 `kind` / `block` / `unit`） |
+| `GET` | `/health` | 健康检查（`status` + 已启用模型） |
+
+所有响应带 `Access-Control-Allow-Origin: *`，支持 `OPTIONS` 预检 —— 别的网页可以直接调。
+
 ---
 
 ## 架构

@@ -382,3 +382,30 @@ loadModels().then(() => {
     setTimeout(() => generate($('prompt').value, n, $('model').value), 150);
   }
 });
+
+
+// ── 拖动分栏 ─────────────────────────────────────────
+(function () {
+  const sp = document.getElementById('splitter');
+  const main = document.querySelector('main');
+  if (!sp || !main) return;
+  let dragging = false;
+  sp.addEventListener('mousedown', (e) => {
+    dragging = true; sp.classList.add('dragging');
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const w = Math.max(260, Math.min(760, window.innerWidth - e.clientX - 3));
+    main.style.setProperty('--right-w', w + 'px');
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false; sp.classList.remove('dragging');
+    try { localStorage.setItem('studio_right_w', main.style.getPropertyValue('--right-w')); } catch (_) {}
+  });
+  try {
+    const saved = localStorage.getItem('studio_right_w');
+    if (saved) main.style.setProperty('--right-w', saved);
+  } catch (_) {}
+})();

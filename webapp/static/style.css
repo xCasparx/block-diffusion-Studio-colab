@@ -173,11 +173,18 @@ header {
 main {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
-  gap: 1px;
+  grid-template-columns: minmax(0, 1fr) 6px var(--right-w, 400px);
+  gap: 0;
   background: var(--line);
   min-height: 0;
 }
+
+.splitter {
+  cursor: col-resize;
+  background: var(--line);
+  transition: background .15s;
+}
+.splitter:hover, .splitter.dragging { background: var(--accent); }
 
 .panel {
   display: flex;
@@ -545,6 +552,7 @@ footer {
 /* ── 窄屏 ─────────────────────────────────────────────── */
 @media (max-width: 980px) {
   main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .splitter { display: none; }
   .steps-panel { border-left: none; border-top: 1px solid var(--line); }
   .stats { gap: 16px; }
   header { gap: 16px; padding: 0 16px; }

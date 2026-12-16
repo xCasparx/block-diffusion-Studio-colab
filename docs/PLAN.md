@@ -1,15 +1,15 @@
 # 计划与进度
 
 > **这是唯一的进度权威记录。** 其他文档只记专题细节，不记进度。
-> 最后更新：2026-12-13 21:20
+> 最后更新：2026-12-16 21:00
 
 ---
 
 ## 一句话现状
 
-**工作台跑通了**：五个模型（ZAYA / Clover / Basil / K2 / Mock）都能在网页和 OpenAI API 上用，
-Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散已确认不可行**（权重缺失）。
-可选模块：FLUNG-8B（T4 12.6 tok/s，产物在 Release）、K2-Horizon（AR，47.4 tok/s）。
+**工作台跑通了**：六个模型（ZAYA / Clover / Basil / FLUNG / K2 / Mock）都能在网页和 OpenAI API 上用，
+Clover / Basil / FLUNG 的块内去噪过程可以实时看到。**ZAYA 的块扩散已确认不可行**（权重缺失）。
+FLUNG-8B（T4 12.6 tok/s，产物在 Release）和 K2-Horizon（AR，47.4 tok/s）已接入并启用。
 
 ---
 
@@ -19,8 +19,8 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | --- | --- | --- |
 | ZAYA 在 T4 上跑通 GPU | 64.6 tok/s（llama-server） | `docs/RESEARCH.md` |
 | ZAYA 自写解码器 AR | **500 tok/s**（2ms/token） | `app/zaya.cpp` |
-| 修掉 10 个真 bug | 见文末「踩过的坑」 | 各次 commit |
-| 定位 CCA 递推记忆限制 | `seq_rm` 会清空唯一格，必须快照回滚 | `docs/STATUS.md` |
+| 修掉 12 个真 bug | 见文末「踩过的坑」 | 各次 commit |
+| 定位 CCA 递推记忆限制 | `seq_rm` 会清空唯一格，必须快照回滚 | `docs/history/STATUS-2026-12-12.md` |
 | **确认 ZAYA BD 不可行** | GGUF 缺 0.67B 扩散头 | 手写 GGUF 解析，1163 个张量里 0 个 diffusion |
 | 通用工作室架构 | 适配器 + 模型清单 + 统一事件协议 | `webapp/` |
 | Basil-1B-TSD 接入 | T4 上 7.3 tok/s，tpf 3.85 | 真机验证 |
@@ -34,11 +34,11 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | **模型加载 102s → 一次** | 第 2 次起 10.4s（**10.6×**） | `adapters/serve_session.py` |
 | 界面重做 | 暖炭+琥珀、左右分栏、块分隔、刚定稿高亮 | `static/style.css` |
 | 界面大改（v2） | 浅色纸本主题、左侧模型栏、可拖分栏、API 弹窗 | `static/` |
-| 一体化 Notebook | 17 个 cell，Colab 里直接看块内去噪 | `studio.ipynb` |
+| 一体化 Notebook | 21 个 cell（含 FLUNG / K2 两节），Colab 里直接看块内去噪 | `studio.ipynb` |
 | **CUDA 产物托管到 Release** | 34.9 MB，**10 秒恢复**（原来要编 45 分钟） | `v1.0-cuda-sm75` |
 | **Notebook 预编译方案验证** | 2 秒下产物 + 4 秒编 bd.cpp + CUDA0 确认 | 真机 |
 | **Notebook 核心 cell 验证** | **13.15 tok/s · 17 步 · 232 字符** | 真机 |
-| **协议测试套件** | 18 个用例，本地 10 秒，不需要 GPU | `tests/` |
+| **协议测试套件** | 26 个用例，本地十几秒，不需要 GPU | `tests/` |
 | **FLUNG-8B 端到端（CPU）** | 编译通过、模型加载、step 事件带 blk、适配器解析 | 真机 |
 | FLUNG-8B 独立模块 | 可整体删除，已验证隔离 | `flung/` |
 | **通用 OpenAI 远端适配器** | 一个适配器解锁 llama-server / vLLM / SGLang | `adapters/remote.py` |
@@ -93,8 +93,7 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 **建议顺序：P2 → P6 → P4**（P5、P3 已完成）
 
-- **P5 最值**：块 128 的可视化观赏性最好，代码已经写完，只差真机验证。
-- **P3 次之**：现在只能本机看，分享出去才有意义。
+- **P2 最值**：Basil 块内 32 位逐位收敛，改一个 hook 就有。
 - **P6 最难**：T4 没有 FA3 是硬伤，要换后端，风险最高。
 - **P4 最不急**：500 tok/s 已经够用。
 
@@ -125,13 +124,13 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 - **localhost.run 免费层**：域名会轮换（要 grep 日志拿最新域名），
   请求被限速（~2.7s/次）
 - **cloudflared quick tunnel**：间歇性 429（Tunnelstore 限流）；
-  成功一次但卡在 precheck 后没注册上
-- **serveo.net**：给了 URL 但 502
+  成功拿到 URL 但 DNS 查不到（DoH 也 NXDOMAIN）
+- **serveo.net**：随机子域名可用（实测 200，~1.8s）；固定子域名要注册 SSH key
 
 **局限**：本地 server + 隧道进程得一直活着；真实模型还需要 Colab 会话
 （`colab exec`）。Mock 不需要 Colab，可以直接演示。
 
-**脚本**：`deploy.sh`（起 server + 开隧道 + 打印 URL）
+**脚本**：`deploy.sh`（起 server + 开隧道 + 打印 URL）、`url.sh`（查当前域名）
 
 ---
 
@@ -188,7 +187,7 @@ cmake -B build && cmake --build build --target llama-flung-cli llama-flung-serve
 **接入路径（比 Clover 简单）**：`llama-flung-server` **自带 OpenAI 兼容 API**，
 所以不需要写适配器 —— 让我们的 server 转发过去就行。
 
-**成本**：再编一次 llama.cpp（约 45 分钟，按分段编译的做法）+ 下 5.6~7.6 GB 模型。
+**成本**：编一次 llama.cpp（T4 实测 76 分钟）+ 下 5.6 GB 模型（产物已托管 Release，10 秒恢复）。
 **T4 显存**：Q5_K_M 5.6 GB，KV cache 0.49 MB/token，15 GB 够用。
 
 **风险**：patch 基于特定 commit（`0a06981`），和我们现在用的 `4838ffb0` 不同 ——
@@ -204,10 +203,11 @@ cmake -B build && cmake --build build --target llama-flung-cli llama-flung-serve
 | `flung/models.fragment.json` | 要合并的配置 |
 
 **隔离已验证**：`mv flung /tmp/` 后服务照常启动，模型列表少一个而已
-（`adapters/__init__.py` 用 try/except 导入，`models.json` 里 `enabled:false`）。
+（`adapters/__init__.py` 用 try/except 导入，`models.json` 里 `enabled:true`）。
 
-**未验证**：没在真机上构建过。`setup.sh` 和 `stream_steps.py` 只做了语法检查，
-`stream_steps.py` 用假源码测过插入和幂等。
+**已验证（2026-12-16）**：T4 上 12.59 tok/s，step 事件带 `blk`，适配器端到端
+`{meta:1, step:7, commit:9, done:1}`。产物在 Release `v1.0-flung-cuda`，
+`flung/restore.sh` 10 秒恢复（`setup.sh` 是完整构建，76 分钟）。
 
 ---
 
@@ -270,6 +270,10 @@ cmake -B build && cmake --build build --target llama-flung-cli llama-flung-serve
 **修法**：后台线程排空 stderr（顺便取 `[bd] ... tok/s`）。
 **同一个坑踩了两次**（`serve_session.py` 和 `studio.ipynb`），以后凡是
 `PIPE` 就配一个 drain 线程。
+
+**2026-12-16 补**：`zaya` / `basil` / `clover` 的非常驻路径还是裸 Popen ——
+统一改走 `base.ProcRunner`（Popen + drain 线程 + `events()`/`stderr_tail()`），
+并加了测试 `test_clover_non_persistent_no_deadlock`。
 
 ### CUDA 后端静默退回 CPU（2026-12-14）
 

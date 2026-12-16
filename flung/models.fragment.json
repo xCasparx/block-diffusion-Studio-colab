@@ -1,5 +1,5 @@
 {
-  "_comment": "把这条合并进 webapp/models.json 的 models 数组。装好之后把 enabled 改成 true。",
+  "_comment": "与 webapp/models.json 里的 flung 条目保持同步。",
   "id": "flung",
   "adapter": "flung",
   "name": "FLUNG-8B（可选）",
@@ -11,6 +11,6 @@
   "session": "seg",
   "bin": "/content/bflung/bin/llama-flung-cli",
   "gguf": "/content/models/FLUNG-8B-5.6G-Q5_K_M.gguf",
-  "enabled": false,
-  "note": "BFL 的块扩散：每块 128 个位置、64 步去噪。需要单独构建，见 flung/README.md"
+  "enabled": true,
+  "note": "BFL 的塊擴散：每塊 128 個位置、64 步去噪。T4 實測 12.6 tok/s；新會話先跑 bash flung/restore.sh（10 秒恢復）"
 }

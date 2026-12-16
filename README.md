@@ -6,7 +6,7 @@
 
 ---
 
-## 当前状态（2026-12-13）
+## 当前状态（2026-12-16）
 
 | 模型 | 参数 | 解码方式 | T4 速度 | 状态 |
 | --- | --- | --- | ---: | --- |
@@ -119,20 +119,25 @@ print(c.chat.completions.create(model='clover',
 
 ```
 webapp/          通用工作台（后端 + 前端 + 适配器）
-  adapters/      zaya / clover / basil / mock
+  adapters/      zaya / clover / basil / mock / remote（+ flung 可选，try/except 导入）
   engines/       basil_run.py（纯 PyTorch 模型的引擎封装）
   models.json    模型清单（会话名可用 COLAB_SESSION 覆盖）
 app/zaya.cpp     ZAYA 的自投机解码器（AR 可用，BD 不可行）
+app/bd.cpp       Clover 的块扩散解码器（--serve 常驻 / --stream-steps 每步事件）
+flung/           FLUNG-8B 可选模块（独立构建；restore.sh 10 秒恢复）
+k2/              K2-Horizon 可选模块（llama-server，AR）
 bench/           一次性诊断脚本（已归档到 archive/）
 tools/           Colab 账号管理 / 登录 / 运行
 docs/            见下
-# CUDA 构建产物不在仓库里 —— 托管在 GitHub Release v1.0-cuda-sm75（34.9 MB）
-# 下载地址见上面「两种用法」
+deploy.sh        公网隧道（localhost.run）；url.sh 查当前域名
+# CUDA 构建产物不在仓库里 —— 托管在 GitHub Release：
+#   v1.0-cuda-sm75   Clover 的 libllama/libggml（34.9 MB）
+#   v1.0-flung-cuda  FLUNG 的 llama-flung-cli + 库（59 MB）
 ```
 
 ## 测试
 
-**不需要 GPU，不需要 Colab**，本地 10 秒跑完（用假引擎 + mock 模型）：
+**不需要 GPU，不需要 Colab**，本地十几秒跑完（用假引擎 + mock 模型，26 个用例）：
 
 ```bash
 bash tests/run.sh
@@ -140,8 +145,8 @@ bash tests/run.sh
 
 | 文件 | 覆盖 |
 | --- | --- |
-| `tests/test_adapters.py` | remote 的 SSE 读取 / reasoning_content / 错误处理；serve_session 的 stderr 死锁、崩溃重启 |
-| `tests/test_server.py` | 真起 server 走 `/api/gen` 的 SSE 事件顺序、连接关闭、OpenAI 兼容层 |
+| `tests/test_adapters.py` | remote 的 SSE 读取 / reasoning_content / 错误处理；serve_session 的 stderr 死锁、崩溃重启；clover 常驻路径（session 复用）；非常驻路径 stderr 死锁（ProcRunner） |
+| `tests/test_server.py` | 真起 server 走 `/api/gen` 的 SSE 事件顺序、连接关闭、OpenAI 兼容层、`/health`、CORS |
 | `tests/test_flung.py` | FLUNG 适配器：step 事件带 blk、从最后一步取正文、stderr 不死锁、纯文本回退 |
 
 **这些用例都是真机踩过的坑**（SSE 阻塞、stderr 死锁、推理模型空输出），
@@ -154,7 +159,7 @@ bash tests/run.sh
 | [docs/PLAN.md](docs/PLAN.md) | **当前计划与已完成清单**（唯一权威的进度记录） |
 | [flung/README.md](flung/README.md) | **FLUNG-8B 可选模块**（可整体删除） |
 | [k2/README.md](k2/README.md) | **K2-Horizon 可选模块**（可整体删除，含 Uno-Plus 分析） |
-| [docs/BUILD-SPEED.md](docs/BUILD-SPEED.md) | 编译速度实测：ninja 快 2.5×、分段编译、CUDA 41 分钟 |
+| [docs/BUILD-SPEED.md](docs/BUILD-SPEED.md) | 编译速度实测：ninja 快 2.5×、分段编译、Clover CUDA 41 分钟 / FLUNG CUDA 76 分钟 |
 | [docs/QUALITY-FIX.md](docs/QUALITY-FIX.md) | 输出退化重重复的根因：每块去噪步数太少 |
 | [docs/COLAB-CLI.md](docs/COLAB-CLI.md) | Colab CLI 用法与六个坑 |
 | [docs/RESEARCH.md](docs/RESEARCH.md) | 三个模型的调研记录（历史，部分结论已更新） |
@@ -170,6 +175,7 @@ bash tests/run.sh
 | Clover（CUDA，steps=8） | 13.5 tok/s |
 | Clover（CPU） | 0.1 tok/s |
 | Basil（T4，bf16） | 7.3 tok/s，tpf 3.85 |
-| CUDA 构建（ninja，分段） | 4 段共 ~70 分钟，产物 34.9 MB |
+| Clover CUDA 构建（ninja，分段） | 4 段共 ~70 分钟，产物 34.9 MB |
+| FLUNG CUDA 构建（2 核 nvcc） | 76 分钟（模板实例化占大头），产物 59 MB |
 | CPU 构建（ninja） | 4 分 45 秒 |
 | Colab 免费层 runtime 上限 | 持续高负载 40~60 分钟后被回收 |

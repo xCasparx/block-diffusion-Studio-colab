@@ -100,10 +100,9 @@ rm -rf k2/
 
 | 文件 | 作用 |
 | --- | --- |
-| `setup.sh` | 独立源码目录 + 编译 llama-server + 下 GGUF |
+| `setup.sh` | 下官方预编译 llama.cpp b11454 + cudart + GGUF，起 llama-server（不编译） |
 | `models.fragment.json` | 要合并进 `webapp/models.json` 的配置 |
 
-## 速度预期（T4）
+## 速度（T4）
 
-没实测。参考：3.7B Q5_K_M 在 T4 上大概 15~25 tok/s（带宽受限）。
-K2 的强项是推理质量，不是速度。
+**实测 47.44 tok/s**（Q5_K_M，显存 3.8 GB）。K2 的强项是推理质量。

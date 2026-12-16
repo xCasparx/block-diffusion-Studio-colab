@@ -86,7 +86,9 @@ bash tools/colab_run.sh bench/all_in_one.py zaya
 根因大概率是**本地端心跳停了** —— 我中间隔了很久没碰它。
 
 **长任务（编译 45 分钟）期间要持续 ping 它**（`colab ssh -s X -- date` 就行），
-别隔十几分钟不管。
+别隔十几分钟不管。**更好的办法是 `colab run --gpu T4 --timeout 0 脚本.py`** ——
+运行期间一直连着，结束自动释放（FLUNG 76 分钟构建就是这样跑完的）。
+⚠️ `colab run` **不转发子进程 stdout**，脚本里要 `capture_output=True` 再 `print`。
 
 **用完记得 `colab stop`** —— 否则 VM 一直在计费。
 

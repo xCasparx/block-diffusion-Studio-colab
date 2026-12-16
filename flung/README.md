@@ -31,7 +31,8 @@ rm -rf flung/                                    # ① 删目录
 ## 启用方法
 
 ```bash
-bash flung/setup.sh          # 约 45 分钟（分段编译，可断点续）
+bash flung/restore.sh        # 10 秒恢复二进制 + 下 5.6 GB 模型
+# 或从头构建（76 分钟）：bash flung/setup.sh
 ```
 
 然后：
@@ -86,8 +87,8 @@ done: {"t": "done", "tokens": 8, "sec": 30.82, "steps": 5, "tok_s": 0.3}
 
 每步 JSON 带 `blk`，前端能画块分隔线。
 
-**CPU 构建约 4 分钟**（`-DGGML_CUDA=OFF`），CUDA 约 40 分钟。
-CUDA 产物会放到 Release 方便恢复（同 `v1.0-cuda-sm75` 的做法）。
+**CPU 构建约 4 分钟**（`-DGGML_CUDA=OFF`）；CUDA 构建 **76 分钟**（2 核 nvcc，
+大头是模板实例化），产物已放到 Release `v1.0-flung-cuda` 方便恢复。
 
 ## 构建踩过的坑（2026-12-15）
 
@@ -118,9 +119,11 @@ flung 的目标定义在 `examples/flung/CMakeLists.txt`，关掉 examples 就
 
 | 文件 | 作用 |
 | --- | --- |
-| `setup.sh` | 独立源码目录 + 打两个补丁 + 分段编译 + 下模型 |
+| `restore.sh` | **10 秒恢复**：从 Release 下 `flung-bin.tgz` + 下模型 |
+| `setup.sh` | 从头构建：独立源码目录 + 打补丁 + 分段编译 + 下模型（76 分钟） |
+| `flung_build.py` | `colab run` 一键构建脚本（拉源码→补丁→cmake→ninja→模型→验证→上传） |
 | `adapter.py` | 适配器（读 CLI 的 JSON 事件，退回纯文本） |
-| `stream-steps.patch` | **可选**：给 FLUNG 的 CLI 加每步输出（未验证） |
+| `stream_steps.py` | 给 FLUNG 的 CLI 加每步输出（文本替换，幂等，带锚点自检） |
 | `models.fragment.json` | 要合并进 `webapp/models.json` 的配置 |
 
 ## 可视化粒度
@@ -128,10 +131,10 @@ flung 的目标定义在 `examples/flung/CMakeLists.txt`，关掉 examples 就
 | 情况 | 能看到什么 |
 | --- | --- |
 | **只打上游补丁** | 每块 128 个 token 一次出现（块级） |
-| **加上 `stream-steps.patch`** | 每步的当前估计，能看出 128 个位置在 32~64 步里怎么收敛 |
+| **加上 `stream_steps.py`** | 每步的当前估计，能看出 128 个位置在 32~64 步里怎么收敛 |
 
 上游的 `-v` 只打一行统计（`N tokens, M blocks, X forwards/block`），**没有每步信息**。
-所以想要逐步可视化必须打第二个补丁 —— 但那个补丁**没在真机上验证过**。
+所以想要逐步可视化必须打第二个补丁（`stream_steps.py`）—— **已在 T4 验证**（9 条 step 事件带 `blk`）。
 
 ## 速度预期
 
@@ -141,4 +144,4 @@ flung 的目标定义在 `examples/flung/CMakeLists.txt`，关掉 examples 就
 | Q6_K | 6.3 GB | 16.6 tok/s |
 | Q5_K_M | 5.6 GB | 16.9 tok/s |
 
-T4 上没测过。Q5_K_M 5.6 GB + KV cache（0.49 MB/token）在 15 GB 里够用。
+T4 实测 Q5_K_M **12.59 tok/s**（模型 5.6 GB + KV cache 0.49 MB/token，15 GB 够用）。

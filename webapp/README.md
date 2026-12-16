@@ -32,7 +32,7 @@
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://127.0.0.1:8012/v1", api_key="EMPTY")
+client = OpenAI(base_url="http://127.0.0.1:8060/v1", api_key="EMPTY")
 
 # 非流式
 r = client.chat.completions.create(
@@ -72,7 +72,7 @@ for chunk in client.chat.completions.create(
 ## 跑起来
 
 ```bash
-python3 webapp/server.py --port 8000
+python3 webapp/server.py --port 8060
 # 換清單：--models path/to/models.json
 ```
 
@@ -137,7 +137,7 @@ REGISTRY = {..., "mine": MyAdapter}
 | **Basil-1B-TSD** | 區塊擴散 | ✅ 完整可用 | 7.3 tok/s，tpf 3.85 |
 | **Clover-35B-A3B** | 區塊擴散 | ✅ **完整可用** | **13.5 tok/s** |
 | **K2-Horizon-3.7B** | **AR**（512K 上下文） | ✅ 可用（非擴散） | **47.4 tok/s** |
-| `FLUNG-8B`（可選） | 區塊擴散（block 128） | 🧩 待真機構建 | 待測 |
+| **FLUNG-8B**（可選） | 區塊擴散（block 128） | ✅ 完整可用（先 `bash flung/restore.sh`） | **12.6 tok/s** |
 | `mock` | 回放 | ✅ 演示/測客戶端 | 即時 |
 
 ### Basil-1B-TSD 接線筆記
@@ -174,7 +174,9 @@ H200 上 903 tok/s → **T4 上 7~11 tok/s**（视输出长度，短输出摊薄
 
 ## 本地看界面（不需要模型）
 
+`models.json` 里自带 `mock`（回放固定的块扩散轨迹，不加载任何模型）：
+
 ```bash
-python3 /tmp/mockstudio.py   # 假事件流
-open http://127.0.0.1:8766
+python3 webapp/server.py --port 8060
+open http://127.0.0.1:8060      # 左侧选 Mock，点生成
 ```

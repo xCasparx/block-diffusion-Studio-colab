@@ -9,7 +9,7 @@
 
 **工作台跑通了**：五个模型（ZAYA / Clover / Basil / K2 / Mock）都能在网页和 OpenAI API 上用，
 Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散已确认不可行**（权重缺失）。
-可选模块：FLUNG-8B（CPU 已验证，CUDA 构建中）、K2-Horizon（AR，47.4 tok/s）。
+可选模块：FLUNG-8B（T4 12.6 tok/s，产物在 Release）、K2-Horizon（AR，47.4 tok/s）。
 
 ---
 
@@ -86,12 +86,12 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 | # | 任务 | 价值 | 成本 | 依赖 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | **P2** | Basil 块内多步精修 | 中：能看到 32 位逐位收敛 | 2h（要改 basil_run 的 hook） | 无 | 待做 |
-| **P3** | 部署成可分享链接 | 中：别人能直接用 | 1h（cloudflared 限流，换 localhost.run） | 无 | 待做 |
+| **P3** | 部署成可分享链接 | 中：别人能直接用 | 1h | 无 | ✅ localhost.run 隧道通了（deploy.sh，免费层域名会轮换） |
 | **P5** | FLUNG-8B 真机构建 | 高：块 128 的可视化最好看 | 1.5h | 无 | ✅ T4 12.6 tok/s 验证通过，产物在 Release `v1.0-flung-cuda` |
 | **P6** | K2 Uno-Plus（扩散自投机） | 高：唯一能跑的正统块扩散自投机 | 4h+（SGLang + HF 导出 + 无 FA3） | 需先解决 T4 无 FA3 | 只写了分析 |
 | **P4** | ZAYA AR 速度压榨 | 低：已经 500 tok/s | 30min | 无 | 低优先 |
 
-**建议顺序：P5 → P3 → P2 → P6 → P4**
+**建议顺序：P2 → P6 → P4**（P5、P3 已完成）
 
 - **P5 最值**：块 128 的可视化观赏性最好，代码已经写完，只差真机验证。
 - **P3 次之**：现在只能本机看，分享出去才有意义。
@@ -166,7 +166,7 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 ---
 
-### P5 · 接入 FLUNG-8B（Black Forest Labs）— ✅ CPU 已验证，CUDA 构建中
+### P5 · 接入 FLUNG-8B（Black Forest Labs）— ✅ T4 12.6 tok/s 验证通过
 
 **为什么值得**：这是**块扩散最正统的实现** —— BFL 把 FLUX 的 flow matching 搬到文本，
 **块大小 128**（Clover 是 8、Basil 是 32），32~64 步去噪，**每步出 4.8~6.5 个 token**。

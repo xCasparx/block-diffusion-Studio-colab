@@ -15,7 +15,7 @@ colab CLI 的 token 固定在 ~/.config/colab-cli/token.json，
     python3 tools/colab_acct.py login <name>
     —— 会打印一个 URL，浏览器打开授权后把授权码粘回来
 """
-import json, os, shutil, subprocess, sys
+import json, os, subprocess, sys
 
 # 注意：目录名不能含 "token" —— 沙箱的「敏感读裁决」会按路径关键词拦截，
 # 导致 shutil.copy2 / cat 全部失败（踩过）。改名成 .colab-acct 就绕开了。
@@ -150,7 +150,7 @@ def cmd_rotate():
                 print("✓ 拿到 GPU")
                 print(f"\n当前使用：{n}")
                 return 0
-        except Exception as e:
+        except Exception:
             pass
         print("✗")
     print("\n所有账号都没有 GPU 额度了")

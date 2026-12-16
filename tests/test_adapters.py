@@ -13,7 +13,6 @@
 
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import threading
@@ -38,7 +37,7 @@ class FakeOpenAI(BaseHTTPRequestHandler):
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
-        body = json.loads(self.rfile.read(n) or b"{}")
+        json.loads(self.rfile.read(n) or b"{}")
         FakeOpenAI.seen_headers = dict(self.headers)
 
         if FakeOpenAI.mode == "error":

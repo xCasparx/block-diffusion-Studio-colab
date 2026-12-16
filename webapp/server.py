@@ -14,7 +14,6 @@
 import argparse
 import json
 import os
-import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

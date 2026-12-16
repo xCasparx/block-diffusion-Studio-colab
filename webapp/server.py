@@ -332,7 +332,10 @@ class Handler(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(query)
         prompt = (q.get("prompt", [""])[0] or "").strip()
         model_id = q.get("model", [""])[0]
-        n = max(8, min(512, int(q.get("n", ["160"])[0])))
+        try:
+            n = max(8, min(512, int(q.get("n", ["160"])[0])))
+        except (TypeError, ValueError):
+            n = 160
         if not prompt:
             self.send_error(400, "empty prompt")
             return

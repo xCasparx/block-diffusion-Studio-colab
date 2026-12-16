@@ -6,18 +6,21 @@
 ## 它長什麼樣
 
 ```
-┌──────────────────────────────────────────────────────────┐
-│ 擴散模型工作室   [ZAYA1.5-8B ▾] 自投機   9.3 tok/s 23.5% │
-├──────────────────────────────────────────────────────────┤
-│ 輸出                                                      │
-│ <think>                                                   │
-│ We need to write a Python function that checks ...        │
-├──────────────────────────────────────────────────────────┤
-│ 步驟時間線                                                │
-│ #9  2/8  [Python][function][that][checks]...              │
-│ #10 1/8  [that][checks][whether][a]...                    │
-└──────────────────────────────────────────────────────────┘
+┌───────────┬───────────────────────────────────┬──────────────┐
+│ 模型       │ 輸出                               │ 步驟時間線     │
+│ ● Mock     │ <think>                            │ 塊 b0         │
+│   Clover   │ We need to write a Python function │ #1 1/8 [Py]…  │
+│   Basil    │ that checks whether a number is …  │ #2 3/8 [that] │
+│   ZAYA     │                                    │ 塊 b1         │
+│   K2       │                                    │ #3 0/8 …      │
+│   FLUNG    │                                    │              │
+├───────────┴───────────────────────────────────┴──────────────┤
+│ [ 輸入提示詞…                                   ]  [ 生成 ]    │
+└──────────────────────────────────────────────────────────────┘
 ```
+
+浅色「纸本实验室」主题：左侧模型栏 + 中间输出 + 右侧时间线（可拖分栏）。
+顶栏「API」按钮打开接口文档弹窗（含 cURL / Python / JS 片段 + 「試一試」）。
 
 **綠色 chip = 被採納（寫進正文），灰色淡出 = 被丟棄。**
 一眼就能看出模型這一步猜得準不準。
@@ -51,9 +54,14 @@ for chunk in client.chat.completions.create(
 
 | 端点 | 说明 |
 | --- | --- |
-| `GET /v1/models` | 列出模型（`mock` / `basil` / `clover` / `zaya`） |
+| `GET /v1/models` | 列出模型（`mock` / `basil` / `clover` / `zaya` / `k2` / `flung`） |
 | `POST /v1/chat/completions` | 流式 + 非流式 |
 | `POST /v1/completions` | 传统补全 |
+| `GET /api/gen?model=&prompt=&n=` | SSE 流，带每步去噪事件（前端用） |
+| `GET /api/models` | 工作室模型清单（含 `kind` / `block` / `unit`） |
+| `GET /health` | 健康检查 |
+
+所有响应带 `Access-Control-Allow-Origin: *`，支持 `OPTIONS` 预检。
 
 **注意**：`messages` 会被压成一个 prompt（多轮用 `[role] content` 拼接）。
 引擎只吃纯文本，没有真正的多轮对话状态。

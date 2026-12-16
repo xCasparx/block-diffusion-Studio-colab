@@ -44,6 +44,36 @@ COLAB_SESSION=你的会话 python3 webapp/server.py --port 8060
 
 ---
 
+## 验证结果（2026-12-16，T4 GPU）
+
+```
+Hello! How can I help you today? [9 tokens, 1 blocks, 9.0 forwards/block, 0.72 s, 12.59 tok/s]
+```
+
+**12.59 tok/s**（CPU 是 0.3，40×）。9 条 step 事件带 `blk`，适配器端到端：
+
+```
+事件统计: {'meta': 1, 'step': 7, 'commit': 9, 'done': 1}
+正文: 'Hello! How can I help you today?'
+done: {"t":"done","tokens":9,"sec":4.26,"steps":7,"tok_s":10.6}
+```
+
+**产物已托管**：Release `v1.0-flung-cuda` / `flung-bin.tgz`（59 MB）。
+新会话不用再编 76 分钟：
+
+```bash
+bash flung/restore.sh     # 10 秒恢复二进制 + 下模型
+```
+
+**构建耗时**：T4 上 2 核编 CUDA 要 76 分钟（4567 秒），大头是
+`template-instances/*.cu`（每个 ~1.5 分钟，CMake 无条件 glob，没法跳）。
+
+**用 `colab run` 跑构建**（`flung/flung_build.py`）：
+- `colab new + ssh` 的会话，本地心跳停 ~20 分钟就被回收（踩了两次）
+- `colab run` 在脚本运行期间一直连着，结束自动释放
+- ⚠️ `colab run` **不转发子进程 stdout** → 脚本里要 `capture_output=True` 再 `print`
+- ⚠️ 下模型时 curl 偶发 rc=92（HTTP/2 stream 错误）→ 用 `curl -C -` 续传重试
+
 ## 验证结果（2026-12-15，CPU）
 
 **整条链路通了**（0.3 tok/s，CPU 慢是正常的）：

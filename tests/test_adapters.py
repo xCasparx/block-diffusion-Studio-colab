@@ -83,7 +83,7 @@ FAKE_BD = r'''#!/usr/bin/env python3
 import sys, json, time
 # 模仿 bd --serve --stream --stream-steps：
 # stderr 打一堆日志（测死锁），stdout 打 step / commit / done
-for i in range(200):
+for i in range(400):
     sys.stderr.write("[fake] loading block %d " % i + "x" * 200 + "\n")
 sys.stderr.flush()
 for s in range(3):
@@ -260,6 +260,42 @@ class TestCloverPersistent(unittest.TestCase):
         list(a.generate("hi again", 16))
         s2 = list(CloverAdapter._sessions.values())[0]
         self.assertIs(s1, s2)
+
+
+
+class TestStderrDrain(unittest.TestCase):
+    """非常驻路径（clover / zaya / basil 的裸 Popen）也要排空 stderr。
+
+    之前只有 serve_session 有后台 drain 线程；zaya/basil/clover 是裸 Popen
+    + stderr=PIPE 没人读 —— 引擎写满 64KB 管道就卡死。
+    现在统一走 base.ProcRunner。
+    """
+
+    def setUp(self):
+        fd, self.path = tempfile.mkstemp(suffix=".py")
+        os.write(fd, FAKE_BD.encode())
+        os.close(fd)
+        os.chmod(self.path, 0o755)
+
+    def tearDown(self):
+        try:
+            os.unlink(self.path)
+        except OSError:
+            pass
+
+    def test_clover_non_persistent_no_deadlock(self):
+        from adapters.clover import CloverAdapter
+        a = CloverAdapter({
+            "id": "clover", "bin": self.path, "gguf": "/nonexistent",
+            "block": 8, "steps_pb": 8, "persistent": False,
+        })
+        t0 = time.time()
+        evs = list(a.generate("hi", 8))
+        self.assertLess(time.time() - t0, 5, "被 stderr 管道卡住了")
+        types = [e["t"] for e in evs]
+        self.assertEqual(types[0], "meta")
+        self.assertIn("step", types)
+        self.assertEqual(types[-1], "done")
 
 
 if __name__ == "__main__":

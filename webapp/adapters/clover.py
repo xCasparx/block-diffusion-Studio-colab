@@ -25,11 +25,10 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import time
 from typing import Iterator
 
-from .base import Adapter
+from .base import Adapter, ProcRunner
 
 
 class CloverAdapter(Adapter):
@@ -75,9 +74,8 @@ class CloverAdapter(Adapter):
 
         cmd = self.wrap(cmd)
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, text=True, bufsize=1)
-            self._proc = proc          # close() 要用它来「停止生成」
+            r = ProcRunner(cmd)
+            self._proc = r.proc        # close() 要用它来「停止生成」
         except Exception as e:
             yield {"t": "error", "msg": f"启动失败：{e}"}
             return
@@ -85,7 +83,7 @@ class CloverAdapter(Adapter):
         n_tok = 0
         n_step = 0
         engine_tps = None   # bd.cpp 自己报的 tok/s（不含模型加载）
-        for line in proc.stdout:
+        for line in r.lines():
             line = line.strip()
             # bd.cpp 的统计行：`[bd] 24 tokens, 3 blocks, 6 steps, 1.2s, 19.44 tok/s`
             if line.startswith("[bd]") and "tok/s" in line:
@@ -118,12 +116,12 @@ class CloverAdapter(Adapter):
                 yield {"t": "done", "tokens": ev.get("tokens", n_tok),
                        "sec": ev.get("seconds"), "steps": n_step,
                        "tok_s": round(n_tok / max(self.elapsed(), 1e-6), 1)}
-                proc.wait()
+                r.wait()
                 return
 
-        rc = proc.wait()
+        rc = r.wait()
         if rc != 0:
-            err = (proc.stderr.read() or "")[-400:]
+            err = r.stderr_tail(400)
             yield {"t": "error", "msg": f"引擎退出码 {rc}：{err.strip()[:200]}"}
         el = max(self.elapsed(), 1e-6)
         # 优先用引擎自报的速度（不含模型加载），否则退回总耗时估算

@@ -38,7 +38,10 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import threading
 import time
 from typing import Iterator
 
@@ -136,3 +139,67 @@ class Adapter:
 
     def start_clock(self) -> None:
         self._t0 = time.time()
+
+
+class ProcRunner:
+    """跑子进程，逐行读 stdout；stderr 后台排空。
+
+    为什么要有它：`stderr=subprocess.PIPE` 但没人读 → 管道写满 64KB 后
+    子进程阻塞在 write() 上，整个生成卡死（serve_session 踩过，已修；
+    但 zaya / basil / clover 的非常驻路径之前还是裸 Popen，同样的坑）。
+
+    用法：
+        r = ProcRunner(cmd, env=env)
+        for ev in r.events(): ...       # 或 for line in r.lines(): ...
+        rc = r.wait()
+        err = r.stderr_tail()
+    """
+
+    def __init__(self, cmd, env=None):
+        self.proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, bufsize=1, env=env, errors="replace",
+        )
+        self._err: list[str] = []
+        self._lock = threading.Lock()
+        threading.Thread(target=self._drain, daemon=True).start()
+
+    def _drain(self):
+        try:
+            for line in self.proc.stderr:
+                with self._lock:
+                    self._err.append(line)
+                    if len(self._err) > 400:      # 只留最后一段
+                        del self._err[:200]
+        except Exception:
+            pass
+
+    def lines(self):
+        """stdout 原始行（含非 JSON 的统计行，如 bd.cpp 的 `[bd] ...`）。"""
+        for line in self.proc.stdout:
+            yield line
+
+    def events(self):
+        """stdout 里的 JSON 行（解析失败 / 非 JSON 行静默跳过）。"""
+        for line in self.lines():
+            line = line.strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                yield json.loads(line)
+            except Exception:
+                continue
+
+    def wait(self) -> int:
+        return self.proc.wait()
+
+    def stderr_tail(self, n: int = 400) -> str:
+        with self._lock:
+            return "".join(self._err)[-n:]
+
+    def terminate(self):
+        if self.proc.poll() is None:
+            try:
+                self.proc.terminate()
+            except Exception:
+                pass

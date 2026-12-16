@@ -14,14 +14,12 @@ Basil 是纯 PyTorch 模型（自研 byte-level BPE + looped DiT），不走 lla
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import sys
 import time
 from typing import Iterator
 
-from .base import Adapter
+from .base import Adapter, ProcRunner
 
 
 class BasilAdapter(Adapter):
@@ -57,23 +55,14 @@ class BasilAdapter(Adapter):
 
         cmd = self.wrap(cmd)
         try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, text=True, bufsize=1)
+            r = ProcRunner(cmd)
         except Exception as e:
             yield {"t": "error", "msg": f"启动失败：{e}"}
             return
 
         n_tok = 0
         n_step = 0
-        for line in proc.stdout:
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                ev = json.loads(line)
-            except Exception:
-                continue
-
+        for ev in r.events():
             t = ev.get("t")
             if t == "step":
                 n_step += 1
@@ -94,12 +83,12 @@ class BasilAdapter(Adapter):
                 yield {"t": "done", "tokens": ev.get("tokens", n_tok),
                        "sec": ev.get("sec"), "steps": ev.get("steps", n_step),
                        "tok_s": ev.get("tok_s"), "tpf": ev.get("tpf")}
-                proc.wait()
+                r.wait()
                 return
 
-        rc = proc.wait()
+        rc = r.wait()
         if rc != 0:
-            err = (proc.stderr.read() or "")[-500:]
+            err = r.stderr_tail(500)
             yield {"t": "error", "msg": f"引擎退出码 {rc}：{err.strip()[:240]}"}
         el = max(time.time() - self._t0, 1e-6)
         yield {"t": "done", "tokens": n_tok, "sec": round(el, 2),

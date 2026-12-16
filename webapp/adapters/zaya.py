@@ -16,13 +16,11 @@ d[0] 是模型自己选的 token（一定接受），后面是草稿。本适配
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import time
 from typing import Iterator
 
-from .base import Adapter
+from .base import Adapter, ProcRunner
 
 
 class ZayaAdapter(Adapter):
@@ -62,10 +60,7 @@ class ZayaAdapter(Adapter):
 
         cmd = self.wrap(cmd)
         try:
-            proc = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, bufsize=1, env=self._env(),
-            )
+            r = ProcRunner(cmd, env=self._env())
         except Exception as e:
             yield {"t": "error", "msg": f"启动失败：{e}"}
             return
@@ -76,15 +71,7 @@ class ZayaAdapter(Adapter):
         n_step = 0
         last_emit = 0.0
 
-        for line in proc.stdout:
-            line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                ev = json.loads(line)
-            except Exception:
-                continue
-
+        for ev in r.events():
             t = ev.get("t")
             if t == "tok":
                 n_tok += 1
@@ -122,9 +109,9 @@ class ZayaAdapter(Adapter):
                            "acc": n_acc,
                            "draft": n_draft}
 
-        rc = proc.wait()
+        rc = r.wait()
         if rc != 0:
-            err = (proc.stderr.read() or "")[-400:]
+            err = r.stderr_tail(400)
             yield {"t": "error", "msg": f"引擎退出码 {rc}：{err.strip()[:200]}"}
 
         el = max(time.time() - self._t0, 1e-6)

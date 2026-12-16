@@ -114,14 +114,24 @@ Clover 和 Basil 的块内去噪过程可以实时看到。**ZAYA 的块扩散�
 
 ---
 
-### P3 · 部署成可分享的链接
+### P3 · 部署成可分享的链接 — ✅ 已通（localhost.run 隧道）
 
-**问题**：现在只能本地 `127.0.0.1`。
+**结果**（2026-12-16）：`ssh -R 80:localhost:8071 nokey@localhost.run`
+→ `https://<随机>.app.lhr.life`，index / api / health 都是 200。
 
-**怎么做**：`sites` skill 发布，或 cloudflared 隧道。
-注意后端要跑在 Colab 上，本地 server 只是个壳。
+**踩的坑**：
+- **代理环境**：`HTTP_PROXY` 会拦截 CONNECT → 502 是代理返回的，不是隧道
+  （测公网链接要 `curl --noproxy "*"`）
+- **localhost.run 免费层**：域名会轮换（要 grep 日志拿最新域名），
+  请求被限速（~2.7s/次）
+- **cloudflared quick tunnel**：间歇性 429（Tunnelstore 限流）；
+  成功一次但卡在 precheck 后没注册上
+- **serveo.net**：给了 URL 但 502
 
-**风险**：中。Colab 会话会被回收，链接会失效。
+**局限**：本地 server + 隧道进程得一直活着；真实模型还需要 Colab 会话
+（`colab exec`）。Mock 不需要 Colab，可以直接演示。
+
+**脚本**：`deploy.sh`（起 server + 开隧道 + 打印 URL）
 
 ---
 

@@ -17,10 +17,17 @@ if ! curl -s --max-time 5 --noproxy "*" -o /dev/null "http://127.0.0.1:$PORT/hea
   echo "✗ server 没起来，看 /tmp/studio-server.log"; kill $SERVER_PID 2>/dev/null; exit 1
 fi
 
-echo "[2] 开 localhost.run 隧道"
-ssh -R 80:localhost:$PORT -o StrictHostKeyChecking=no \
-    -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 \
-    nokey@localhost.run > /tmp/studio-tunnel.log 2>&1 &
+echo "[2] 开 localhost.run 隧道（断了自动重连）"
+# 免费层空閒会 tunnel activity timeout 被踢 → 循环重连
+(
+  while true; do
+    ssh -R 80:localhost:$PORT -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 \
+        -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
+        nokey@localhost.run > /tmp/studio-tunnel.log 2>&1
+    sleep 2
+  done
+) &
 TUNNEL_PID=$!
 sleep 8
 
@@ -32,5 +39,6 @@ fi
 echo
 echo "✓ 公网链接: https://$URL"
 echo "  （免费层域名会轮换、请求限速；测的时候用 curl --noproxy '*'）"
+echo "  域名变了就看: grep -oE '[a-z0-9]+\\.app\\.lhr\\.life' /tmp/studio-tunnel.log | tail -1"
 echo "  停止: kill $SERVER_PID $TUNNEL_PID"
 wait $SERVER_PID
